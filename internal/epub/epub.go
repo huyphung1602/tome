@@ -220,7 +220,7 @@ func Open(filename string) (*Book, error) {
 		if err != nil {
 			continue
 		}
-		b.Chapters = append(b.Chapters, Chapter{Path: p, HTML: body})
+		b.Chapters = append(b.Chapters, Chapter{Path: p, HTML: openSelfClosed(body)})
 	}
 	if len(b.Chapters) == 0 {
 		return nil, fmt.Errorf("EPUB has no readable chapters")
@@ -399,4 +399,17 @@ func text(n *html.Node) string {
 
 func collapse(s string) string {
 	return strings.Join(strings.Fields(s), " ")
+}
+
+// selfClosed is an empty <a/> or <span/>, as XHTML writes page-break and
+// link anchors.
+var selfClosed = regexp.MustCompile(`<(a|span)(\s[^<>]*?)?\s*/>`)
+
+// openSelfClosed spells <a id="x"/> as <a id="x"></a>. Chapters are XHTML
+// but parsed as HTML, where <a/> stays open: the parser then carries the
+// link into every paragraph after it, and the browser view colors the
+// rest of the chapter as a link. Only these inline tags change, so the
+// paragraphs, and the reading positions counted in them, stay the same.
+func openSelfClosed(doc []byte) []byte {
+	return selfClosed.ReplaceAll(doc, []byte("<$1$2></$1>"))
 }

@@ -159,3 +159,11 @@ func TestNestPartsInFlatTOC(t *testing.T) {
 		t.Error("part title matcher")
 	}
 }
+
+func TestOpenSelfClosed(t *testing.T) {
+	in := `<p>One <a id="pagebreak-rw_2"/></p><p>Two<span class="x" /> <a href="a.html">link</a></p><br/><img src="x.png"/>`
+	want := `<p>One <a id="pagebreak-rw_2"></a></p><p>Two<span class="x"></span> <a href="a.html">link</a></p><br/><img src="x.png"/>`
+	if got := string(openSelfClosed([]byte(in))); got != want {
+		t.Errorf("got\n%s\nwant\n%s", got, want)
+	}
+}
