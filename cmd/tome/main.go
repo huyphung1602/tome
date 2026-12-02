@@ -2,10 +2,12 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
 	"runtime/debug"
+	"sync"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -16,6 +18,7 @@ import (
 	"github.com/huyphung1602/tome/internal/library"
 	"github.com/huyphung1602/tome/internal/state"
 	"github.com/huyphung1602/tome/internal/ui"
+	"github.com/huyphung1602/tome/internal/vocab"
 	"github.com/huyphung1602/tome/internal/web"
 )
 
@@ -37,12 +40,24 @@ const usage = `usage: tome [book.epub | directory]
 
   TOME_IMAGES=inline|modal|off  override image support detection
 
+  tome vocab [-model sonnet] [-chapter N] [book.epub | directory]
+               vocabulary cards for reading the printed book: mark what
+               you don't understand in one chapter, then Claude Code
+               makes a card of hard words and phrases for every chapter
+
   -v, --version  print version`
 
 func main() {
 	args := os.Args[1:]
 	if len(args) == 1 && (args[0] == "-v" || args[0] == "--version") {
 		fmt.Println("tome", buildVersion())
+		return
+	}
+	if len(args) > 0 && args[0] == "vocab" {
+		if err := vocabCmd(args[1:]); err != nil {
+			fmt.Fprintln(os.Stderr, "tome vocab:", err)
+			os.Exit(1)
+		}
 		return
 	}
 	if len(args) > 1 || len(args) == 1 && (args[0] == "-h" || args[0] == "--help") {
@@ -109,6 +124,7 @@ func run(args []string) error {
 	for {
 		p := ui.NewPicker(lib, state.Recent(dir), root, home, notice, state.LoadPrefs(dir).ReadHeight)
 		p.SetGarden(state.Reading(dir, ""), state.LoadPrefs(dir).Goal(), a.setGoal)
+		p.SetCards(hasCards(dir))
 		if _, err := tea.NewProgram(p, tea.WithAltScreen(), tea.WithMouseCellMotion()).Run(); err != nil {
 			return err
 		}
@@ -174,6 +190,20 @@ func (a *app) read(file string, fromList bool) (quitAll bool, err error) {
 		}
 	})
 	m.SetBookList(fromList)
+	// Word Wise: the book's vocabulary cards, made as the reader goes
+	vctx, stopVocab := context.WithCancel(context.Background())
+	defer stopVocab()
+	words, _ := vocab.Open(vctx, a.stateDir, key, book, vocab.Claude("sonnet"))
+	// on by itself for a book that has cards, until the reader says otherwise
+	wwOn := words != nil && words.HasCards()
+	if prefs.WordWise != nil {
+		wwOn = *prefs.WordWise
+	}
+	m.SetWordWise(words, wwOn, prefs.WordWiseLvl, func(on bool, level int) {
+		pr := state.LoadPrefs(a.stateDir)
+		pr.WordWise, pr.WordWiseLvl = &on, level
+		state.SavePrefs(a.stateDir, pr)
+	})
 	m.SetGarden(state.Reading(a.stateDir, key), prefs.Goal(), a.setGoal)
 	m.SetWebGarden(func(books map[string]map[string]int, goal int, today string) {
 		a.web.SetGarden(web.Garden{Books: books, Goal: goal, Today: today})
@@ -212,6 +242,72 @@ func (a *app) read(file string, fromList bool) (quitAll bool, err error) {
 		}
 	}
 	prog := tea.NewProgram(m, tea.WithAltScreen(), tea.WithMouseCellMotion(), tea.WithReportFocus())
+	// the browser view underlines the same words, and ticks and adds there
+	var wwMu sync.Mutex
+	webOn, webLevel := m.WordWise()
+	pushVocab := func() {
+		wwMu.Lock()
+		on, level := webOn, webLevel
+		wwMu.Unlock()
+		a.web.SetVocab(words.WebJSON(on, level))
+	}
+	m.SetWebVocab(func(on bool, level int) {
+		wwMu.Lock()
+		webOn, webLevel = on, level
+		wwMu.Unlock()
+		pushVocab()
+	})
+	pushVocab()
+	if words != nil {
+		words.OnChange = func(spine int) {
+			prog.Send(ui.VocabChanged{Spine: spine})
+			pushVocab()
+		}
+		words.OnProfile = func() {
+			prog.Send(ui.VocabProfile{})
+			pushVocab()
+		}
+		// the vocabulary page (marking, level, paper cards), served by this
+		// tome for this book while it is open
+		var pageMu sync.Mutex // opened from commands, which run concurrently
+		var page *vocab.App
+		var pageURL string
+		m.SetVocabPage(func(spine int, calibrate bool) error {
+			pageMu.Lock()
+			defer pageMu.Unlock()
+			if page == nil {
+				p, err := vocab.Attach(words, -1)
+				if err != nil {
+					return err
+				}
+				if pageURL, err = p.Serve(); err != nil {
+					return err
+				}
+				page = p
+			}
+			if calibrate {
+				page.Calibrate()
+			}
+			return web.OpenBrowser(pageURL)
+		})
+		a.web.SetOnVocabPage(func() { prog.Send(ui.WebVocabPage{}) })
+	}
+	a.web.SetOnWordWise(func(on bool, level int) { prog.Send(ui.WebWordWise{On: on, Level: level}) })
+	a.web.SetOnKnown(func(spine int, text string) {
+		if words != nil {
+			words.SetKnown(words.Pos(spine), text, true)
+		}
+	})
+	a.web.SetOnAdd(func(spine int, text string) (string, error) {
+		if words == nil {
+			return "", fmt.Errorf("this book has no chapters to card")
+		}
+		res, err := words.Add(words.Pos(spine), []string{text})
+		if err != nil {
+			return "", err
+		}
+		return res.Message(), nil
+	})
 	// the browser's scrolling moves the book here too
 	a.web.SetOnPosition(func(chapter, block int) { prog.Send(ui.WebPos{Chapter: chapter, Block: block}) })
 	a.web.SetOnBookmark(func(chapter, block int) { prog.Send(ui.WebBookmark{Chapter: chapter, Block: block}) })
@@ -222,6 +318,10 @@ func (a *app) read(file string, fromList bool) (quitAll bool, err error) {
 	a.web.SetOnBookmark(nil)
 	a.web.SetOnGoal(nil)
 	a.web.SetOnActive(nil)
+	a.web.SetOnWordWise(nil)
+	a.web.SetOnKnown(nil)
+	a.web.SetOnAdd(nil)
+	a.web.SetOnVocabPage(nil)
 	os.Stdout.Write(m.CleanupGraphics())
 	if err != nil {
 		return true, err
@@ -230,4 +330,12 @@ func (a *app) read(file string, fromList bool) (quitAll bool, err error) {
 		return true, fmt.Errorf("saving position: %w", saveErr)
 	}
 	return m.QuitAll(), nil
+}
+
+// hasCards tells the book picker which books have vocabulary cards.
+func hasCards(stateDir string) func(path string) bool {
+	return func(path string) bool {
+		key, err := state.Key(path)
+		return err == nil && vocab.HasCards(stateDir, key)
+	}
 }

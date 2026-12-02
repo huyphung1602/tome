@@ -28,16 +28,21 @@ type Server struct {
 	base  string // http://127.0.0.1:port/token/
 	srv   *http.Server
 
-	theme      Theme
-	readHeight int
-	onPos      func(chapter, block int) // the browser scrolled
-	onMark     func(chapter, block int) // the browser toggled a bookmark
-	marks      string                   // bookmarks as JSON, [[chapter, block], ...]
-	garden     string                   // the garden view as JSON (garden.go)
-	onGoal     func(minutes int)        // the page changed the daily goal
-	onActive   func()                   // the reader did something on the page
-	pos        string                   // last position sent to browsers, "chapter,block"
-	clients    map[chan string]bool     // open event streams
+	theme       Theme
+	readHeight  int
+	onPos       func(chapter, block int) // the browser scrolled
+	onMark      func(chapter, block int) // the browser toggled a bookmark
+	marks       string                   // bookmarks as JSON, [[chapter, block], ...]
+	garden      string                   // the garden view as JSON (garden.go)
+	onGoal      func(minutes int)        // the page changed the daily goal
+	onActive    func()                   // the reader did something on the page
+	pos         string                   // last position sent to browsers, "chapter,block"
+	vocab       string                   // Word Wise state as JSON (vocab.go)
+	onWW        func(on bool, level int)
+	onKnown     func(spine int, text string)
+	onAdd       func(spine int, text string) (string, error)
+	onVocabPage func()
+	clients     map[chan string]bool // open event streams
 }
 
 // Theme is the terminal's colors, for the "terminal" theme in the browser.
@@ -162,7 +167,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	book, token := s.book, s.token
 	s.mu.Unlock()
 	rest, ok := strings.CutPrefix(r.URL.Path, "/"+token+"/")
-	writes := rest == "bookmark" || rest == "goal" || rest == "active" // endpoints that change state take POST
+	// endpoints that change state take POST
+	writes := rest == "bookmark" || rest == "goal" || rest == "active" || rest == "ww" || rest == "known" || rest == "add" || rest == "vocabpage"
 	if !ok || token == "" || book == nil || (writes && r.Method != http.MethodPost) || (!writes && r.Method != http.MethodGet) {
 		http.NotFound(w, r)
 		return
@@ -209,6 +215,57 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			fn()
 		}
 		w.WriteHeader(http.StatusNoContent)
+	case rest == "ww":
+		var on, level int
+		if _, err := fmt.Sscanf(r.URL.Query().Get("on")+" "+r.URL.Query().Get("l"), "%d %d", &on, &level); err != nil {
+			http.Error(w, "bad request", http.StatusBadRequest)
+			return
+		}
+		s.mu.Lock()
+		fn := s.onWW
+		s.mu.Unlock()
+		if fn != nil {
+			fn(on == 1, level)
+		}
+		w.WriteHeader(http.StatusNoContent)
+	case rest == "vocabpage":
+		s.mu.Lock()
+		fn := s.onVocabPage
+		s.mu.Unlock()
+		if fn == nil {
+			http.Error(w, "not available", http.StatusConflict)
+			return
+		}
+		fn()
+		w.WriteHeader(http.StatusNoContent)
+	case rest == "known" || rest == "add":
+		var c int
+		text := strings.TrimSpace(r.URL.Query().Get("t"))
+		if _, err := fmt.Sscanf(r.URL.Query().Get("c"), "%d", &c); err != nil || text == "" || len(text) > 300 {
+			http.Error(w, "bad request", http.StatusBadRequest)
+			return
+		}
+		s.mu.Lock()
+		known, add := s.onKnown, s.onAdd
+		s.mu.Unlock()
+		if rest == "known" {
+			if known != nil {
+				known(c, text)
+			}
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		if add == nil {
+			http.Error(w, "word wise is off", http.StatusConflict)
+			return
+		}
+		msg, err := add(c, text)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadGateway)
+			return
+		}
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		fmt.Fprint(w, msg)
 	case rest == "pos":
 		var c, b int
 		if _, err := fmt.Sscanf(r.URL.Query().Get("c")+" "+r.URL.Query().Get("b"), "%d %d", &c, &b); err != nil {
@@ -277,7 +334,7 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	ch := make(chan string, 16)
 	s.mu.Lock()
 	s.clients[ch] = true
-	pos, marks, gardenJSON := s.pos, s.marks, s.garden
+	pos, marks, gardenJSON, vocabJSON := s.pos, s.marks, s.garden, s.vocab
 	s.mu.Unlock()
 	defer func() { s.mu.Lock(); delete(s.clients, ch); s.mu.Unlock() }()
 	if pos != "" {
@@ -288,6 +345,9 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	}
 	if gardenJSON != "" {
 		fmt.Fprintf(w, "event: garden\ndata: %s\n\n", gardenJSON)
+	}
+	if vocabJSON != "" {
+		fmt.Fprintf(w, "event: vocab\ndata: %s\n\n", vocabJSON)
 	}
 	fl.Flush()
 	for {

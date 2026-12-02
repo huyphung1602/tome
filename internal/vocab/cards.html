@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Thẻ từ vựng</title>
+<style>
+:root {
+  --bg: #f6f1e7; --paper: #fffdf8; --ink: #24211c; --muted: #857c6d; --rule: #e6ddcb;
+  --accent: #b3541e; --ok: #3d7a4f; --l3: #e0a400; --l2: #d9c27a; --l1: #ddd4bf;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #15130f; --paper: #1d1a15; --ink: #ebe4d5; --muted: #9b9282; --rule: #312c24;
+    --accent: #f08a4b; --ok: #7cc490; --l3: #e6b43a; --l2: #8a7a45; --l1: #4a4436; }
+}
+* { box-sizing: border-box; }
+html { scroll-padding-top: 120px; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 400 16px/1.45 -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif; -webkit-text-size-adjust: 100%; }
+button, input, select, textarea { font: inherit; color: inherit; }
+.top { position: sticky; top: 0; z-index: 5; background: var(--paper); border-bottom: 1px solid var(--rule); padding: 10px 16px; }
+.title { font: 600 17px Georgia, serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.title small { font: 400 13px sans-serif; color: var(--muted); }
+.ctl { display: flex; gap: 8px; margin-top: 8px; align-items: center; }
+.seg { display: flex; border: 1px solid var(--rule); border-radius: 8px; overflow: hidden; flex: none; }
+.seg button { border: 0; background: none; padding: 6px 10px; font-size: 14px; cursor: pointer; }
+.seg button.on { background: var(--ink); color: var(--paper); }
+select { flex: 1; min-width: 0; padding: 6px 8px; border: 1px solid var(--rule); border-radius: 8px; background: var(--bg); font-size: 14px; }
+.pagejump { width: 74px; flex: none; padding: 6px 8px; border: 1px solid var(--rule); border-radius: 8px; background: var(--bg); font-size: 14px; }
+main { max-width: 680px; margin: 0 auto; padding: 8px 0 120px; }
+h2 { font: 600 19px/1.3 Georgia, serif; margin: 26px 16px 4px; }
+.sub { margin: 0 16px 10px; color: var(--muted); font-size: 13px; }
+.e { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 2px 8px; padding: 11px 16px 11px 10px; border-top: 1px solid var(--rule); cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.e .pg { text-align: right; font-size: 13px; color: var(--muted); padding-top: 3px; font-variant-numeric: tabular-nums; }
+.e .t { font: 600 18px/1.3 Georgia, serif; }
+.e .t i { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin: 0 0 3px 7px; vertical-align: middle; }
+.e .m { grid-column: 2; }
+.e .n { grid-column: 2; font-size: 14px; color: var(--muted); }
+.e .c { grid-column: 2; font: italic 14px/1.4 Georgia, serif; color: var(--muted); }
+.e .c b { font-style: normal; color: var(--ink); font-weight: 600; }
+.e.known { opacity: .38; }
+.e.known .t::after { content: " ✓ biết rồi"; font: 500 12px sans-serif; color: var(--ok); }
+
+.empty { margin: 8px 16px; color: var(--muted); font-size: 14px; }
+.e .t .mine { font: 500 11px sans-serif; color: var(--ok); border: 1px solid var(--ok); border-radius: 99px; padding: 0 6px; margin-left: 6px; vertical-align: 2px; }
+.add { margin: 12px 16px 0; display: flex; gap: 8px; }
+.add input { flex: 1; min-width: 0; border: 1px dashed var(--muted); border-radius: 8px; background: transparent; padding: 9px 10px; font-size: 16px; }
+.add button { border: 0; border-radius: 8px; background: var(--accent); color: #fff; padding: 0 16px; font-weight: 600; cursor: pointer; }
+.add button:disabled { opacity: .5; }
+.msg { margin: 6px 16px 0; font-size: 13px; color: var(--muted); }
+.msg.bad { color: var(--accent); }
+.foot { position: fixed; left: 0; right: 0; bottom: 0; background: var(--paper); border-top: 1px solid var(--rule); padding: 9px 16px calc(9px + env(safe-area-inset-bottom)); font-size: 13px; color: var(--muted); z-index: 5; }
+</style>
+</head>
+<body>
+<div class="top">
+  <div class="title" id="title"></div>
+  <div class="ctl">
+    <div class="seg" id="seg">
+      <button data-l="3" title="Chỉ những chỗ gần như chắc chắn bạn chưa biết">Ít</button>
+      <button data-l="2">Vừa</button>
+      <button data-l="1" title="Cả những chỗ có thể bạn đã biết">Đủ</button>
+    </div>
+    <select id="nav" aria-label="Chương"></select>
+    <input class="pagejump" id="jump" type="number" inputmode="numeric" placeholder="Trang" aria-label="Tới trang">
+  </div>
+</div>
+<main id="main"></main>
+<div class="foot" id="stat"></div>
+<script>
+const DECK = /*DECK*/null;
+const LIVE = /*LIVE*/false; // served by tome vocab: ticks are kept there, and words can be added
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const store = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+};
+const NS = "vocab:" + DECK.title + ":";
+let level = store.get(NS + "level", 2);
+const known = new Set(LIVE ? [] : store.get(NS + "known", []));
+const msgs = {}; // chapter -> result of the last add
+const post = (url, body) => fetch(url, { method: "POST", body: JSON.stringify(body) });
+const keyOf = (ci, e) => ci + ":" + e.text.toLowerCase();
+
+$("#title").innerHTML = `${esc(DECK.title)} <small>${esc(DECK.author)}</small>`;
+document.title = "Thẻ từ vựng · " + DECK.title;
+
+function render() {
+  for (const b of $("#seg").children) b.classList.toggle("on", +b.dataset.l === level);
+  let html = "", shown = 0;
+  DECK.chapters.forEach((ch, ci) => {
+    if (!ch.done) return;
+    // what the reader added always shows, whatever the level
+    const es = ch.entries.filter(e => e.added || e.level >= level);
+    shown += es.length;
+    html += `<section id="ch${ci}"><h2>${esc(ch.title)}</h2><p class="sub">${ch.first ? `Trang ${ch.first}–${ch.last} · ` : ""}${es.length} mục</p>`;
+    for (const e of es) {
+      const k = keyOf(ci, e);
+      html += `<div class="e${known.has(k) ? " known" : ""}" data-k="${esc(k)}" data-page="${e.page || 0}">
+        <div class="pg">${e.page ? "tr." + e.page : ""}</div>
+        <div class="t">${esc(e.text)}${e.added ? `<span class="mine">bạn thêm</span>` : `<i style="background:var(--l${e.level})"></i>`}</div>
+        <div class="m">${esc(e.meaning)}</div>
+        ${e.note ? `<div class="n">${esc(e.note)}</div>` : ""}
+        <div class="c">${esc(e.before)}<b>${esc(e.text)}</b>${esc(e.after)}</div>
+      </div>`;
+    }
+    if (!es.length) html += `<p class="empty">Chương này không có gì ở mức này.</p>`;
+    if (LIVE) {
+      const m = msgs[ci];
+      html += `<form class="add" data-ch="${ci}"><input name="t" placeholder="Thêm từ bị sót, cách nhau bằng dấu phẩy" autocomplete="off" autocapitalize="off" spellcheck="false"><button>Thêm</button></form>
+        ${m ? `<p class="msg${m.bad ? " bad" : ""}">${esc(m.text)}</p>` : ""}`;
+    }
+    html += `</section>`;
+  });
+  $("#main").innerHTML = html || `<p class="empty">Chưa có chương nào.</p>`;
+  stat(shown);
+}
+function stat(shown) {
+  shown ??= document.querySelectorAll(".e").length;
+  $("#stat").textContent = `${shown} mục · ${known.size} biết rồi` + (LIVE ? "" : " · mở qua Wi-Fi từ tome vocab để thêm từ");
+}
+
+$("#nav").innerHTML = DECK.chapters.map((c, i) => c.done ? `<option value="${i}">${esc(c.title)}${c.first ? " · tr." + c.first : ""}</option>` : "").join("");
+$("#nav").onchange = e => document.getElementById("ch" + e.target.value)?.scrollIntoView();
+$("#seg").onclick = e => { const b = e.target.closest("button"); if (b) { level = +b.dataset.l; store.set(NS + "level", level); render(); } };
+$("#main").addEventListener("click", e => {
+  const el = e.target.closest(".e"); if (!el) return;
+  const k = el.dataset.k;
+  known.has(k) ? known.delete(k) : known.add(k);
+  if (LIVE) post("api/known", { chapter: +k.split(":")[0], text: k.slice(k.indexOf(":") + 1), known: known.has(k) });
+  else store.set(NS + "known", [...known]);
+  el.classList.toggle("known", known.has(k));
+  stat();
+});
+$("#main").addEventListener("submit", async e => {
+  e.preventDefault();
+  const form = e.target, ci = +form.dataset.ch;
+  const texts = form.t.value.split(/[,;\n]/).map(s => s.trim()).filter(Boolean);
+  if (!texts.length) return form.t.focus();
+  form.querySelector("button").disabled = true;
+  form.querySelector("button").textContent = "Đang thêm…";
+  let m;
+  try {
+    const r = await post("api/add", { chapter: ci, texts });
+    if (!r.ok) throw new Error(await r.text());
+    const res = await r.json();
+    DECK.chapters[ci].entries = res.entries;
+    const parts = [];
+    if (res.added?.length) parts.push(`Đã thêm: ${res.added.join(", ")}`);
+    if (res.already?.length) parts.push(`Có sẵn trên thẻ: ${res.already.join(", ")}`);
+    if (res.not_found?.length) parts.push(`Không thấy trong chương này: ${res.not_found.join(", ")} (sai chính tả, hay ở chương khác?)`);
+    m = { text: parts.join(". "), bad: !res.added?.length };
+  } catch (err) {
+    m = { text: "Chưa thêm được: " + (err.message || "tome vocab còn chạy không?"), bad: true };
+  }
+  msgs[ci] = m;
+  const top = document.getElementById("ch" + ci).getBoundingClientRect().top;
+  render();
+  // keep the chapter where it was on screen
+  scrollBy(0, document.getElementById("ch" + ci).getBoundingClientRect().top - top);
+});
+$("#jump").addEventListener("change", e => {
+  const n = +e.target.value;
+  const el = [...document.querySelectorAll(".e")].find(x => +x.dataset.page >= n);
+  if (el) { el.scrollIntoView({ block: "start" }); e.target.blur(); }
+});
+// keep the chapter menu on the chapter in view
+addEventListener("scroll", () => {
+  let cur = null;
+  for (const s of document.querySelectorAll("section")) if (s.getBoundingClientRect().top < 140) cur = s;
+  if (cur) $("#nav").value = cur.id.slice(2);
+}, { passive: true });
+
+(async () => {
+  if (LIVE) {
+    try {
+      const fb = await (await fetch("api/fb")).json();
+      for (const [ci, ts] of Object.entries(fb.known || {})) for (const t of ts) known.add(ci + ":" + t);
+    } catch {}
+  }
+  render();
+})();
+</script>
+</body>
+</html>

@@ -294,3 +294,76 @@ func TestGardenSync(t *testing.T) {
 		t.Error("page lacks the garden")
 	}
 }
+
+func TestVocabSync(t *testing.T) {
+	s := New()
+	defer s.Close()
+	base, _ := s.Open(testBook(t))
+	s.SetVocab(`{"on":true,"level":2,"chapters":{"0":[{"text":"word","meaning":"từ","level":3}]}}`)
+
+	type call struct {
+		on        bool
+		level, c  int
+		text, act string
+	}
+	calls := make(chan call, 4)
+	s.SetOnWordWise(func(on bool, level int) { calls <- call{on: on, level: level, act: "ww"} })
+	s.SetOnKnown(func(c int, text string) { calls <- call{c: c, text: text, act: "known"} })
+	post := func(u string) (int, string) {
+		resp, err := http.Post(base+u, "", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(b)
+	}
+	if code, _ := post("ww?on=1&l=3"); code != 204 || <-calls != (call{on: true, level: 3, act: "ww"}) {
+		t.Errorf("ww: %d", code)
+	}
+	if code, _ := post("known?c=4&t=giving%20out"); code != 204 || <-calls != (call{c: 4, text: "giving out", act: "known"}) {
+		t.Errorf("known: %d", code)
+	}
+	if code, _ := post("add?c=4&t=x"); code != 409 {
+		t.Errorf("add with nobody listening: %d", code)
+	}
+	s.SetOnAdd(func(c int, text string) (string, error) { return "added “" + text + "”", nil })
+	if code, body := post("add?c=4&t=giving%20out"); code != 200 || body != "added “giving out”" {
+		t.Errorf("add: %d %q", code, body)
+	}
+	if code, _ := post("known?c=4&t="); code != 400 {
+		t.Errorf("empty text: %d", code)
+	}
+	if code, _, _ := get(t, base+"known?c=4&t=a"); code != 404 {
+		t.Errorf("GET known: %d", code)
+	}
+
+	resp, err := http.Get(base + "events")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	buf := make([]byte, 4096)
+	n, _ := resp.Body.Read(buf)
+	if !strings.Contains(string(buf[:n]), `event: vocab`) || !strings.Contains(string(buf[:n]), `"meaning":"từ"`) {
+		t.Errorf("first events lack the vocab: %q", buf[:n])
+	}
+	_, _, page := get(t, base)
+	if !strings.Contains(page, `id="wwpop"`) || !strings.Contains(page, "tome-ww") {
+		t.Error("page lacks Word Wise")
+	}
+}
+
+// A book without inline styles once sent "inline":null, which stopped
+// the page's script before it showed anything.
+func TestPageWithoutInlineStyles(t *testing.T) {
+	book := &epub.Book{Title: "Plain", Chapters: []epub.Chapter{{Path: "c.html", HTML: []byte("<p>Hello</p>")}}}
+	page := string(buildPage(book, "/t/", Theme{}, 0))
+	// the theme sits in a layer, so the book's own !important colors lose
+	if !strings.Contains(page, "@layer tome {") {
+		t.Error("theme rules are not layered")
+	}
+	if !strings.Contains(page, `"inline":[]`) {
+		t.Errorf("inline styles not an array: %.200s", page[strings.Index(page, `"inline"`):])
+	}
+}

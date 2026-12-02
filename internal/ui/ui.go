@@ -19,6 +19,7 @@ import (
 	"github.com/huyphung1602/tome/internal/kitty"
 	"github.com/huyphung1602/tome/internal/render"
 	"github.com/huyphung1602/tome/internal/state"
+	"github.com/huyphung1602/tome/internal/vocab"
 )
 
 // gutterW is the margin left of the text that holds the cursor / bookmark
@@ -128,6 +129,21 @@ type Model struct {
 
 	webMarks  func([][2]int) // tells the browser which paragraphs are bookmarked
 	sentMarks string
+
+	// Word Wise (wordwise.go)
+	ww           *vocab.Book
+	wwOn         bool
+	wwLevel      int // the lowest card level underlined: 3, 2 or 1
+	wwSave       func(on bool, level int)
+	webVocab     func(on bool, level int)
+	wwChapter    int                     // the chapter whose cards were last asked for
+	wwSpots      map[int][]wwSpot        // card items found on screen, per chapter; nil after a resize
+	wwKnownCache map[int]map[string]bool // ticked items, per chapter, for one update
+	wwPop        *wwSpot                 // the item in the popup
+	wwPopLine    int
+	wwWanted     bool // w was pressed before there was a profile
+	vocabPage    func(spine int, calibrate bool) error
+	endHinted    bool
 }
 
 // isMouseFragment spots the tail of a mouse escape sequence (e.g.
@@ -305,6 +321,7 @@ func (m *Model) sideBySide() bool { return m.tocWidth() >= minTOC }
 // layout re-renders the book when the usable column width changes,
 // keeping the reading position anchored to its source block.
 func (m *Model) layout() {
+	m.wwSpots = nil // the lines change
 	avail := m.w
 	if m.showTOC && m.sideBySide() {
 		avail -= m.tocWidth()
@@ -434,7 +451,12 @@ func (m *Model) prevChapter() {
 
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	m.track(msg)
+	m.wwKnownCache = nil
 	_, cmd := m.update(msg)
+	m.wwEnsure()
+	if hint := m.endHint(); hint != nil {
+		cmd = tea.Batch(cmd, hint)
+	}
 	if sync := m.syncImages(); sync != nil {
 		cmd = tea.Batch(cmd, sync)
 	}
@@ -490,6 +512,25 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.pushGarden()
 		return m, readTick()
+	case VocabChanged:
+		delete(m.wwSpots, msg.Spine)
+		return m, nil
+	case wwAddedMsg:
+		return m, m.wwAdded(msg)
+	case WebWordWise:
+		return m, m.webWordWise(msg)
+	case VocabProfile:
+		return m, m.vocabProfile()
+	case WebVocabPage:
+		return m, m.openVocabPage(false)
+	case vocabPageMsg:
+		if msg.err != nil {
+			return m, m.flash("couldn't open the vocabulary page: " + msg.err.Error())
+		}
+		if m.wwWanted {
+			return m, m.flashFor("mark what you don't know in your browser; word wise turns on when you're done", 8*time.Second)
+		}
+		return m, m.flash("vocabulary page open in your browser")
 	case WebGoal:
 		m.changeGoal(max(5, min(120, msg.Minutes)))
 		return m, nil
@@ -547,6 +588,11 @@ func (m *Model) key(k string) tea.Cmd {
 		return tea.Quit
 	}
 	hadSelection := m.sel.active
+	var selText string
+	selLine := 0
+	if from, _, ok := m.selRange(); ok && hadSelection {
+		selText, selLine = m.selectedText(), from.line
+	}
 	m.sel.active = false
 	if m.search.prompt {
 		m.searchKey(k)
@@ -556,6 +602,17 @@ func (m *Model) key(k string) tea.Cmd {
 		return m.overlayKey(k)
 	}
 	switch k {
+	case "w":
+		return m.toggleWordWise()
+	case "W":
+		return m.cycleLevel()
+	case "e":
+		return m.explain()
+	case "a":
+		if selText == "" {
+			return m.flash("select a word or phrase with the mouse, then a adds it to the card")
+		}
+		return m.addSelection(selText, selLine)
 	case "/":
 		m.focusTOC = false
 		m.openSearch()
@@ -867,7 +924,7 @@ func (m *Model) View() string {
 				}
 				c0, c1 := m.lineSel(li)
 				hits, cur := m.matchRanges(li)
-				b.WriteString(renderLine(m.doc.Lines[li].Spans, c0, c1, hits, cur))
+				b.WriteString(renderLine(m.doc.Lines[li].Spans, c0, c1, hits, cur, m.wwRanges(li)...))
 			}
 			rows = append(rows, b.String())
 		}
@@ -1027,6 +1084,7 @@ func (m *Model) status() string {
 	if m.goal > 0 {
 		pct += fmt.Sprintf(" · today %s/%dm", garden.FormatMinutes(m.todaySecs()), m.goal)
 	}
+	pct += m.wwStatus()
 	s := title + pct
 	if st := m.searchStatus(); st != "" {
 		s = st

@@ -1,0 +1,519 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>tome vocab</title>
+<style>
+/*FONTS*/
+:root {
+  --bg: #f4efe4; --paper: #fbf8f1; --ink: #2a2620; --muted: #857c6d; --rule: #e2d9c6;
+  --hl-unknown: #ffd96a; --hl-guess: #b9e3c6; --hl-phrase: #c9d6ff; --accent: #b3541e; --ok: #3d7a4f;
+  --shadow: 0 10px 30px rgba(60, 40, 10, .12);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #17150f; --paper: #1f1c16; --ink: #e8e1d2; --muted: #9b9282; --rule: #342f26;
+    --hl-unknown: #7a5d0c; --hl-guess: #2e5a3c; --hl-phrase: #33437a; --accent: #f08a4b; --ok: #7cc490;
+    --shadow: 0 10px 30px rgba(0, 0, 0, .5);
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 400 15px/1.55 "Be Vietnam Pro", system-ui, sans-serif; }
+button, textarea, select { font: inherit; color: inherit; }
+button { cursor: pointer; border-radius: 7px; border: 1px solid var(--rule); background: var(--paper); padding: 8px 14px; font-weight: 500; }
+button:hover { border-color: var(--muted); }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; padding: 11px 20px; }
+button:disabled { opacity: .5; cursor: default; }
+textarea { width: 100%; min-height: 90px; padding: 10px 12px; border: 1px solid var(--rule); border-radius: 7px; background: var(--bg); resize: vertical; }
+a { color: var(--accent); }
+header { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; padding: 14px 24px; border-bottom: 1px solid var(--rule); background: var(--paper); position: sticky; top: 0; z-index: 5; }
+header .book { font-weight: 600; }
+header .book small { font-weight: 400; color: var(--muted); }
+.steps { display: flex; gap: 6px; margin-left: auto; font-size: 13px; }
+.steps span { padding: 4px 10px; border-radius: 99px; color: var(--muted); border: 1px solid transparent; }
+.steps span.on { color: var(--ink); border-color: var(--rule); background: var(--bg); font-weight: 600; }
+.steps span.past { color: var(--ok); }
+#progress { position: fixed; top: 0; left: 0; height: 3px; background: var(--accent); width: 0; z-index: 10; transition: width .2s; }
+.wrap { max-width: 1120px; margin: 0 auto; padding: 32px 24px 120px; }
+.panel { background: var(--paper); border: 1px solid var(--rule); border-radius: 8px; padding: 32px 36px; }
+.panel + .panel { margin-top: 20px; }
+h1 { font: 600 26px/1.25 Literata, Georgia, serif; margin: 0 0 12px; }
+h2 { font-size: 13px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 0 0 10px; font-weight: 600; }
+.muted { color: var(--muted); }
+.err { color: var(--accent); margin-top: 12px; }
+.row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+
+/* calibration reader */
+.layout { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 28px; }
+@media (max-width: 960px) { .layout { grid-template-columns: minmax(0, 1fr); } aside { display: none; } }
+.reader { padding: 48px 64px 64px; }
+@media (max-width: 640px) { .reader { padding: 28px 18px; } .pg { display: none; } }
+.help { font-size: 14px; color: var(--muted); border-bottom: 1px solid var(--rule); padding-bottom: 20px; margin-bottom: 32px; }
+.help b { color: var(--ink); font-weight: 600; }
+.help .keys { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 10px; }
+.sw { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -1px; margin-right: 6px; }
+.text { font-family: Literata, Georgia, serif; font-size: 20px; line-height: 1.7; max-width: 34em; margin: 0 auto; position: relative; }
+.text h3 { font-weight: 600; font-size: 25px; margin: 0 0 28px; text-align: center; }
+.text p { margin: 0; text-indent: 1.5em; }
+.text h3 + p { text-indent: 0; }
+.w { cursor: pointer; border-radius: 3px; user-select: none; -webkit-user-select: none; }
+.w:hover { box-shadow: inset 0 -2px 0 var(--accent); }
+.w.pre { background: var(--rule); }
+.w.h-unknown { background: var(--hl-unknown); }
+.w.h-guess { background: var(--hl-guess); }
+.w.h-phrase { background: var(--hl-phrase); }
+.w.active { outline: 2px solid var(--accent); outline-offset: 1px; }
+.pg { position: absolute; left: -58px; font: 500 11px "Be Vietnam Pro", sans-serif; color: var(--muted); text-indent: 0; margin-top: .5em; }
+.done-box { text-align: center; margin-top: 56px; padding-top: 28px; border-top: 1px solid var(--rule); }
+aside { position: sticky; top: 84px; align-self: start; max-height: calc(100vh - 110px); display: flex; flex-direction: column; }
+#count { font-size: 13px; color: var(--muted); margin-bottom: 12px; }
+#list { overflow: auto; display: flex; flex-direction: column; gap: 6px; padding-right: 4px; }
+.item { background: var(--paper); border: 1px solid var(--rule); border-radius: 6px; padding: 7px 10px; cursor: pointer; }
+.item .t { font-family: Literata, serif; font-size: 16px; }
+.item .k { font-size: 12px; color: var(--muted); }
+#saved { font-size: 12px; color: var(--muted); margin-top: 12px; }
+#pop { position: absolute; z-index: 20; background: var(--paper); border: 1px solid var(--rule); border-radius: 8px; box-shadow: var(--shadow); padding: 8px; display: none; gap: 6px; flex-wrap: wrap; width: max-content; max-width: 380px; }
+#pop button { padding: 5px 10px; font-size: 13px; }
+#pop button.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+#pop .del { color: var(--accent); }
+
+/* profile */
+.facts { display: flex; gap: 12px; flex-wrap: wrap; margin: 18px 0 22px; }
+.fact { border: 1px solid var(--rule); border-radius: 8px; padding: 10px 16px; background: var(--bg); }
+.fact b { display: block; font: 600 22px Literata, serif; }
+.fact span { font-size: 12px; color: var(--muted); }
+.summary { font: 400 18px/1.6 Literata, Georgia, serif; max-width: 40em; }
+.cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 24px; margin-top: 22px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { border-radius: 99px; padding: 3px 10px; font-size: 13px; background: var(--bg); border: 1px solid var(--rule); }
+.chip.u { background: var(--hl-unknown); border-color: transparent; }
+.chip.k { background: var(--hl-guess); border-color: transparent; }
+.spin { display: inline-block; width: 14px; height: 14px; border: 2px solid var(--rule); border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; vertical-align: -2px; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.waiting { text-align: center; padding: 80px 20px; }
+.waiting .spin { width: 28px; height: 28px; border-width: 3px; }
+
+/* chapters */
+.bar { height: 6px; border-radius: 99px; background: var(--bg); border: 1px solid var(--rule); overflow: hidden; margin: 14px 0 20px; }
+.bar i { display: block; height: 100%; background: var(--ok); transition: width .3s; }
+table { width: 100%; border-collapse: collapse; }
+td { padding: 9px 8px; border-top: 1px solid var(--rule); vertical-align: top; }
+td.n { width: 34px; color: var(--muted); }
+td.pages, td.st { white-space: nowrap; color: var(--muted); font-size: 14px; }
+td.st { text-align: right; }
+td.more { width: 1%; text-align: right; }
+button.small { padding: 3px 10px; font-size: 13px; }
+.relevel { border-top: 1px solid var(--rule); margin-top: 22px; padding-top: 18px; }
+.relevel p { margin: 0 0 12px; max-width: 46em; }
+.w.h-add { background: var(--hl-unknown); }
+.w.cov { text-decoration: underline dotted var(--muted); text-underline-offset: 4px; }
+.addbar { position: sticky; bottom: 16px; margin-top: 28px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; background: var(--paper); border: 1px solid var(--rule); border-radius: 8px; padding: 12px 14px; box-shadow: var(--shadow); font-family: "Be Vietnam Pro", sans-serif; }
+.addbar span { flex: 1; min-width: 200px; font-size: 14px; }
+.ok { color: var(--ok); }
+.phone { display: flex; gap: 28px; align-items: flex-start; }
+.phone img { width: 168px; height: 168px; flex: none; border-radius: 6px; border: 1px solid var(--rule); }
+.phone p { margin: 0 0 10px; max-width: 46em; }
+.phone a { word-break: break-all; }
+@media (max-width: 640px) { .phone { flex-direction: column; } }
+</style>
+</head>
+<body>
+<div id="progress"></div>
+<header>
+  <div class="book" id="book">tome vocab</div>
+  <div class="steps"><span data-s="1">1 · Đọc và đánh dấu</span><span data-s="2">2 · Trình độ</span><span data-s="3">3 · Thẻ từ vựng</span></div>
+</header>
+<div class="wrap" id="main"></div>
+<div id="pop">
+  <button data-k="unknown">1 · Không biết</button>
+  <button data-k="guess">2 · Đoán được</button>
+  <button data-k="phrase">3 · Không hiểu ý</button>
+  <button class="del" data-k="del">Xoá</button>
+</div>
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const post = (url, body) => fetch(url, { method: "POST", body: JSON.stringify(body || {}) });
+let state = null, view = "";
+
+function steps(stage) {
+  const n = { calibrate: 1, analyzing: 2, profile: 2, generating: 3, cards: 3 }[stage];
+  for (const s of document.querySelectorAll(".steps span")) {
+    s.className = +s.dataset.s === n ? "on" : +s.dataset.s < n ? "past" : "";
+  }
+}
+
+async function tick() {
+  try { state = await (await fetch("api/state")).json(); } catch { return; }
+  $("#book").innerHTML = `${esc(state.title)} <small>${esc(state.author)}</small>`;
+  steps(state.stage);
+  if (view.startsWith("add:") && state.stage === "cards") return; // adding to a card
+  if (state.stage === "calibrate") { if (view !== "calibrate") calibrate(); }
+  else if (state.stage === "analyzing") show("analyzing", waiting());
+  else if (state.stage === "profile") show("profile:" + JSON.stringify([state.profile, state.err]), profile());
+  else show("cards:" + JSON.stringify([state.chapters, state.err, state.profile]), cards());
+}
+function show(key, html) {
+  if (key === view) return;
+  const keepNote = $("#note")?.value;
+  view = key; $("#main").innerHTML = html; $("#progress").style.width = 0;
+  if (keepNote && $("#note")) $("#note").value = keepNote;
+}
+setInterval(tick, 1500);
+
+/* ---------- step 2: the profile ---------- */
+function waiting() {
+  return `<div class="panel waiting"><div class="spin"></div>
+    <h1 style="margin-top:20px">Claude đang đọc những chỗ bạn đánh dấu</h1>
+    <p class="muted">Mất khoảng một phút.</p></div>`;
+}
+
+function profileHTML(p) {
+  const chips = (xs, cls) => (xs || []).map(x => `<span class="chip ${cls || ""}">${esc(x)}</span>`).join("");
+  return `
+    <div class="facts">
+      <div class="fact"><b>${esc(p.level)}</b><span>trình độ đọc (CEFR)</span></div>
+      <div class="fact"><b>~${(p.vocab_size || 0).toLocaleString("vi-VN")}</b><span>họ từ đã biết</span></div>
+    </div>
+    <p class="summary">${esc(p.summary)}</p>
+    <div class="cols">
+      <div><h2>Hay vướng</h2><div class="chips">${chips(p.weak)}</div></div>
+      <div><h2>Đọc tốt</h2><div class="chips">${chips(p.strong)}</div></div>
+    </div>
+    <div class="cols">
+      <div><h2>Ví dụ bạn chưa biết</h2><div class="chips">${chips(p.unknown, "u")}</div></div>
+      <div><h2>Ví dụ bạn đã biết</h2><div class="chips">${chips(p.known, "k")}</div></div>
+    </div>`;
+}
+
+function profile() {
+  const p = state.profile;
+  return `<div class="panel">
+    <h1>Trình độ của bạn</h1>
+    ${profileHTML(p)}
+    </div>
+    <div class="panel">
+      <h2>Có chỗ nào chưa đúng?</h2>
+      <p class="muted">Ví dụ: "phrasal verb thì tôi biết khá nhiều", "tôi không rành tiếng lóng Anh". Claude sẽ sửa lại hồ sơ.</p>
+      <textarea id="note" placeholder="Ghi ở đây, không bắt buộc"></textarea>
+      <div class="row" style="margin-top:14px">
+        <button class="primary" onclick="post('api/generate', {from: 0}); view=''">Đúng rồi, làm thẻ cho cả cuốn</button>
+        <button onclick="fix()">Sửa hồ sơ theo ghi chú</button>
+        <span style="flex:1"></span>
+        <button onclick="recal()">Đánh dấu lại từ đầu</button>
+      </div>
+      ${state.err ? `<p class="err">${esc(state.err)}</p>` : ""}
+    </div>`;
+}
+function fix() {
+  const note = $("#note").value.trim();
+  if (!note) return $("#note").focus();
+  post("api/analyze", { note }); $("#note").value = ""; view = "";
+}
+function recal() { post("api/recalibrate"); view = ""; }
+
+/* ---------- step 3: the cards ---------- */
+function cards() {
+  const chs = state.chapters, done = chs.filter(c => c.status === "done").length;
+  const total = chs.reduce((n, c) => n + c.count, 0);
+  const busy = chs.some(c => c.status === "working");
+  const failed = chs.some(c => c.status === "failed");
+  const rows = chs.map((c, i) => {
+    const pages = c.first ? `tr. ${c.first}–${c.last}` : "";
+    const st = { done: `<span class="ok">✓ ${c.count} mục</span>`, working: `<span class="spin"></span> đang làm`,
+      failed: `<span class="err" title="${esc(c.err)}">lỗi</span>`, waiting: busy ? "chờ" : "chưa làm" }[c.status];
+    const more = c.status === "done" ? `<button class="small" onclick="addView(${i})">Bổ sung</button>` : "";
+    return `<tr><td class="n">${i + 1}</td><td>${esc(c.title)}</td><td class="pages">${pages}</td><td class="st">${st}</td><td class="more">${more}</td></tr>`;
+  }).join("");
+  return `<div class="panel">
+      <h1>${busy ? "Đang làm thẻ cho từng chương" : "Thẻ từ vựng đã sẵn sàng"}</h1>
+      <p class="muted">${done}/${chs.length} chương · ${total} mục${busy ? " · mỗi chương mất khoảng một hai phút" : ""}</p>
+      <div class="bar"><i style="width:${100 * done / chs.length}%"></i></div>
+      <div class="row">
+        <button class="primary" onclick="window.open('cards')" ${done ? "" : "disabled"}>Xem thẻ</button>
+        <button onclick="paper('print')" ${done ? "" : "disabled"}>In bookmark</button>
+        <button onclick="post('api/reveal')" ${done ? "" : "disabled"}>Mở thư mục chứa file</button>
+        ${failed || (!busy && done < chs.length) ? `<button onclick="post('api/generate', {from: 0}); view=''">Làm tiếp các chương còn lại</button>` : ""}
+      </div>
+      ${state.err ? `<p class="err">${esc(state.err)}</p>` : ""}
+    </div>
+    ${done ? `<div class="panel phone">
+      ${state.phone ? `<img src="qr.svg" alt="Mã QR mở thẻ trên điện thoại">` : ""}
+      <div>
+        <h2>Xem trên điện thoại</h2>
+        ${state.phone ? `<p><b>Cùng Wi-Fi:</b> quét mã bằng camera, hoặc mở <a href="${esc(state.phone)}">${esc(state.phone)}</a>. Chạm vào mục đã biết để làm mờ nó. Gặp từ thẻ bị sót thì gõ vào ô "Thêm" cuối chương, Claude giải nghĩa trong vài giây. Địa chỉ giữ nguyên giữa các lần chạy, nên lưu lại thành bookmark được. Cần để <code>tome vocab</code> chạy trên máy này.</p>` : ""}
+        <p><b>Không cần mạng:</b> <a href="#" onclick="paper('print?mode=phone'); return false">làm PDF khổ điện thoại</a>, lưu PDF rồi gửi sang điện thoại (AirDrop, Zalo…). iPhone mở PDF bình thường, còn file HTML thì iPhone chỉ xem trước nên không bấm được.</p>
+      </div>
+    </div>` : ""}
+    <div class="panel"><table>${rows}</table></div>
+    <div class="panel"><h2>Trình độ của bạn</h2>${profileHTML(state.profile)}
+      <div class="relevel">
+        <p><b>Đánh giá lại trình độ</b> khi đọc xong cuốn này. Claude dựa vào ${state.known} mục bạn đã biết và ${state.added} chỗ bạn phải thêm vào thẻ để chỉnh hồ sơ. Thẻ cuốn này giữ nguyên, hồ sơ mới dùng cho các cuốn sau.</p>
+        <div class="row">
+          <button onclick="relevel()" ${state.known + state.added ? "" : "disabled"}>Đánh giá lại trình độ</button>
+          <button onclick="recal()">Đánh dấu lại từ đầu</button>
+        </div>
+      </div></div>`;
+}
+// paper opens a page to print, after offering to card the chapters that
+// have no card yet (Word Wise only makes them as you read)
+function paper(path) {
+  const n = state.chapters.filter(c => c.status !== "done").length;
+  if (n && confirm(`Còn ${n} chương chưa có thẻ. Làm thẻ cho các chương đó trước khi in? Mất vài phút. Chọn Cancel để in những chương đã có.`)) {
+    post("api/generate", { from: 0 }); view = ""; return;
+  }
+  window.open(path);
+}
+function relevel() {
+  if (!confirm(`Đánh giá lại trình độ từ ${state.known} mục đã biết và ${state.added} chỗ đã thêm?`)) return;
+  post("api/relevel"); view = "";
+}
+
+/* ---------- step 1: read and mark ---------- */
+const WORD = /[\p{L}\p{N}]+(?:[’'\-][\p{L}\p{N}]+)*/gu;
+const KIND = { unknown: "Không biết", guess: "Đoán được", phrase: "Không hiểu ý", add: "Thêm vào thẻ" };
+let paras = [], marks = [], readTo = 0, finished = false, active = null, drag = null;
+
+// Go sends byte offsets; JS strings count UTF-16 units
+function byteToIndex(s, at) {
+  let bytes = 0, i = 0;
+  for (const ch of s) {
+    if (bytes >= at) break;
+    const c = ch.codePointAt(0);
+    bytes += c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4;
+    i += ch.length;
+  }
+  return i;
+}
+
+async function calibrate() {
+  view = "calibrate";
+  const ch = await (await fetch("api/chapter")).json();
+  $("#progress").style.width = 0;
+  $("#main").innerHTML = `<div class="layout">
+    <div class="panel reader">
+      <div class="help">
+        <b>Đọc như bình thường.</b> Chỗ nào làm bạn khựng lại thì đánh dấu, kể cả chỗ đoán được đại khái. Chỗ không đánh dấu được tính là đã hiểu, nên cứ đánh dấu thật lòng. Không cần đọc hết một lần: đóng trang lúc nào cũng được, mọi thứ đã được lưu.
+        <div class="keys"><span><b>Click</b> một từ</span><span><b>Kéo</b> qua nhiều từ để đánh dấu cả cụm</span><span><b>Click lại</b> chỗ đã đánh dấu để đổi loại hoặc xoá</span></div>
+        <div class="keys">
+          <span><i class="sw" style="background:var(--hl-unknown)"></i>1 · Không biết</span>
+          <span><i class="sw" style="background:var(--hl-guess)"></i>2 · Đoán được, chưa chắc</span>
+          <span><i class="sw" style="background:var(--hl-phrase)"></i>3 · Hiểu từng chữ, không hiểu ý</span>
+        </div>
+      </div>
+      <div class="text" id="text"></div>
+      <div class="done-box">
+        <p class="muted" id="done-msg">Đọc tới cuối chương rồi bấm nút này.</p>
+        <button class="primary" id="done">Tôi đọc xong rồi</button>
+      </div>
+    </div>
+    <aside><h2>Đã đánh dấu</h2><div id="count">Chưa có gì</div><div id="list"></div><div id="saved"></div></aside>
+  </div>`;
+  build(ch);
+  const c = state.calibration;
+  readTo = c.read_to || 0; finished = c.finished;
+  for (const s of c.spans || []) if (paras[s.para] && s.b < paras[s.para].words.length) add(s.para, s.a, s.b).kind = s.kind;
+  $("#done").onclick = () => {
+    finished = true; readTo = paras.length; progress(); save(true);
+    $("#done").disabled = true; $("#done-msg").textContent = "Đang gửi cho Claude…";
+  };
+  paint(); progress();
+}
+
+// addView opens chapter pos to pick what its card missed
+async function addView(pos) {
+  view = "add:" + pos;
+  const ch = await (await fetch("api/chapter?i=" + pos)).json();
+  scrollTo(0, 0); $("#progress").style.width = 0;
+  $("#main").innerHTML = `<div class="layout">
+    <div class="panel reader">
+      <div class="help">
+        <b>Bổ sung thẻ chương ${pos + 1} · ${esc(ch.title)}.</b> Chọn những chỗ thẻ bị sót: <b>click</b> một từ, <b>kéo</b> qua nhiều từ cho cả cụm, click lại để bỏ chọn. Chỗ <span style="text-decoration:underline dotted;text-underline-offset:4px">gạch chấm</span> đã có trên thẻ. Claude chỉ đọc những câu chứa chỗ bạn chọn.
+      </div>
+      <div class="text" id="text"></div>
+      <div class="addbar"><span id="addmsg">Chưa chọn chỗ nào.</span>
+        <button onclick="view=''; tick()">Quay lại</button>
+        <button class="primary" id="addgo" disabled>Thêm vào thẻ</button></div>
+    </div>
+    <aside><h2>Sẽ thêm</h2><div id="count">Chưa có gì</div><div id="list"></div><div id="saved"></div></aside>
+  </div>`;
+  build(ch);
+  for (const c of ch.covered || []) {
+    const p = paras[c.para]; if (!p) continue;
+    const s = byteToIndex(p.text, c.at), e = byteToIndex(p.text, c.at + c.len);
+    p.words.forEach((w, i) => { if (p.starts[i] >= s && p.starts[i] < e) p.cov.add(i); });
+  }
+  $("#addgo").onclick = async () => {
+    $("#addgo").disabled = true; $("#addmsg").textContent = "Claude đang giải nghĩa…";
+    try {
+      const r = await post("api/add", { chapter: pos, texts: sorted().map(m => m.text) });
+      if (!r.ok) throw new Error(await r.text());
+      const res = await r.json(), parts = [];
+      if (res.added?.length) parts.push(`Đã thêm ${res.added.length} mục`);
+      if (res.already?.length) parts.push(`có sẵn: ${res.already.join(", ")}`);
+      if (res.not_found?.length) parts.push(`không tìm thấy: ${res.not_found.join(", ")}`);
+      marks = []; active = null;
+      // what was added is on the card now
+      for (const e of res.entries) {
+        for (const p of paras) {
+          const i = p.text.indexOf(e.text);
+          if (i >= 0) { p.words.forEach((w, k) => { if (p.starts[k] >= i && p.starts[k] < i + e.text.length) p.cov.add(k); }); break; }
+        }
+      }
+      paint(); $("#addmsg").textContent = parts.join(", ") + ". Thẻ trên điện thoại cập nhật khi tải lại trang.";
+    } catch (err) { $("#addmsg").textContent = "Chưa thêm được: " + err.message; $("#addgo").disabled = false; }
+  };
+  paint();
+}
+
+// build lays out a chapter's paragraphs as clickable words with page marks
+function build(ch) {
+  paras = []; marks = []; active = null;
+  const root = $("#text");
+  let lastPage = 0;
+  const pgMark = n => { const s = document.createElement("span"); s.className = "pg"; s.textContent = "tr. " + n; return s; };
+  for (const p of ch.paras) {
+    const el = document.createElement(p.heading ? "h3" : "p");
+    const rec = { el, words: [], starts: [], text: p.text, page: p.page || 0, breaks: [], idx: paras.length, cov: new Set() };
+    if (p.page && p.page !== lastPage) { el.append(pgMark(p.page)); lastPage = p.page; }
+    const cuts = (p.breaks || []).map(b => ({ at: byteToIndex(p.text, b.at), page: b.page }));
+    let last = 0, cut = 0;
+    const text = (from, to) => {
+      // plain text between words, with page marks where they fall
+      while (cut < cuts.length && cuts[cut].at <= to) {
+        el.append(p.text.slice(from, cuts[cut].at), pgMark(cuts[cut].page));
+        rec.breaks.push([rec.words.length, cuts[cut].page]); lastPage = cuts[cut].page;
+        from = cuts[cut].at; cut++;
+      }
+      el.append(p.text.slice(from, to));
+    };
+    for (const m of p.text.matchAll(WORD)) {
+      text(last, m.index);
+      const s = document.createElement("span");
+      s.className = "w"; s.textContent = m[0]; s.dataset.p = rec.idx; s.dataset.i = rec.words.length;
+      rec.starts.push(m.index); rec.words.push(s); el.append(s);
+      last = m.index + m[0].length;
+    }
+    text(last, p.text.length);
+    root.append(el); paras.push(rec);
+  }
+}
+
+function pageOf(p, i) { let page = p.page; for (const [at, n] of p.breaks) if (at <= i) page = n; return page; }
+function sentenceOf(p, a, b) {
+  const t = p.text; let i = p.starts[a], j = p.starts[b] + p.words[b].textContent.length;
+  while (i > 0 && !/[.?!]/.test(t[i - 1])) i--;
+  while (j < t.length && !/[.?!]/.test(t[j - 1])) j++;
+  return t.slice(i, j).trim();
+}
+
+function paint() {
+  for (const p of paras) p.words.forEach((w, i) => { w.className = p.cov.has(i) ? "w cov" : "w"; });
+  for (const m of marks) for (let i = m.a; i <= m.b; i++) {
+    const w = paras[m.pid].words[i]; w.classList.add("h-" + m.kind);
+    if (m === active) w.classList.add("active");
+  }
+  if (view.startsWith("add:")) {
+    $("#addgo").disabled = !marks.length;
+    if (marks.length) $("#addmsg").textContent = `${marks.length} chỗ sẽ được thêm vào thẻ.`;
+  }
+  if (drag) for (let i = Math.min(drag.a, drag.b); i <= Math.max(drag.a, drag.b); i++) paras[drag.p].words[i].classList.add("pre");
+  list();
+}
+function sorted() { return [...marks].sort((x, y) => x.pid - y.pid || x.a - y.a); }
+function list() {
+  const n = marks.length, words = marks.filter(m => m.a === m.b).length;
+  $("#count").textContent = n ? `${n} chỗ · ${words} từ, ${n - words} cụm` : "Chưa có gì";
+  const box = $("#list"); box.innerHTML = "";
+  for (const m of sorted()) {
+    const d = document.createElement("div"); d.className = "item";
+    const pg = pageOf(paras[m.pid], m.a);
+    d.innerHTML = `<div class="t">${esc(m.text)}</div><div class="k"><i class="sw" style="background:var(--hl-${m.kind})"></i>${KIND[m.kind]}${pg ? " · tr. " + pg : ""}</div>`;
+    d.onclick = () => { paras[m.pid].words[m.a].scrollIntoView({ block: "center", behavior: "smooth" }); if (m.kind !== "add") setTimeout(() => open_(m), 350); };
+    box.append(d);
+  }
+}
+function add(pid, a, b) {
+  if (a > b) [a, b] = [b, a];
+  const p = paras[pid];
+  marks = marks.filter(m => !(m.pid === pid && m.a <= b && m.b >= a));
+  const m = { pid, a, b, kind: a === b ? "unknown" : "phrase", text: p.text.slice(p.starts[a], p.starts[b] + p.words[b].textContent.length) };
+  marks.push(m); return m;
+}
+function open_(m) {
+  active = m; paint();
+  const r = paras[m.pid].words[m.b].getBoundingClientRect(), pop = $("#pop");
+  pop.style.display = "flex";
+  pop.style.left = Math.max(8, Math.min(r.left + scrollX, innerWidth - pop.offsetWidth - 8)) + "px";
+  pop.style.top = (r.bottom + scrollY + 8) + "px";
+  for (const b of pop.querySelectorAll("button")) b.classList.toggle("on", b.dataset.k === m.kind);
+}
+function close_() { active = null; $("#pop").style.display = "none"; paint(); }
+function setKind(k) {
+  if (!active) return;
+  if (k === "del") { marks = marks.filter(m => m !== active); close_(); }
+  else { active.kind = k; open_(active); }
+  save();
+}
+const adding = () => view.startsWith("add:");
+const hit = e => (view === "calibrate" || adding()) && e.target.closest && e.target.closest(".w");
+document.addEventListener("mousedown", e => {
+  if (e.target.closest("#pop")) return;
+  const w = hit(e);
+  if (!w) { if (active) close_(); return; }
+  e.preventDefault();
+  drag = { p: +w.dataset.p, a: +w.dataset.i, b: +w.dataset.i }; paint();
+});
+document.addEventListener("mouseover", e => { const w = hit(e); if (drag && w && +w.dataset.p === drag.p) { drag.b = +w.dataset.i; paint(); } });
+document.addEventListener("mouseup", () => {
+  if (!drag) return;
+  const { p, a, b } = drag; drag = null;
+  const existing = marks.find(m => m.pid === p && m.a <= a && m.b >= a);
+  if (adding()) {
+    // click toggles, drag selects a phrase
+    if (a === b && existing) marks = marks.filter(m => m !== existing);
+    else add(p, a, b).kind = "add";
+    return paint();
+  }
+  if (a === b && existing) { open_(existing); return; }
+  open_(add(p, a, b)); save();
+});
+$("#pop").addEventListener("click", e => { const b = e.target.closest("button"); if (b) setKind(b.dataset.k); });
+document.addEventListener("keydown", e => {
+  if (!active || e.target.matches("textarea")) return;
+  const k = { 1: "unknown", 2: "guess", 3: "phrase", Backspace: "del", Delete: "del" }[e.key];
+  if (k) setKind(k); else if (e.key === "Escape") close_();
+});
+function progress() {
+  if (view !== "calibrate") return;
+  for (let i = paras.length - 1; i >= readTo; i--) {
+    if (paras[i].el.getBoundingClientRect().top < innerHeight * .85) { readTo = i + 1; save(); break; }
+  }
+  $("#progress").style.width = (100 * readTo / paras.length) + "%";
+}
+addEventListener("scroll", progress, { passive: true });
+
+let timer;
+function save(analyze) {
+  if (view !== "calibrate") return;
+  clearTimeout(timer);
+  timer = setTimeout(async () => {
+    const ms = sorted();
+    const body = {
+      read_to: readTo, finished,
+      marks: ms.map(m => ({ text: m.text, kind: m.kind, sentence: sentenceOf(paras[m.pid], m.a, m.b) })),
+      spans: ms.map(m => ({ para: m.pid, a: m.a, b: m.b, kind: m.kind })),
+    };
+    try {
+      await post("api/marks", body);
+      $("#saved").textContent = "Đã lưu lúc " + new Date().toLocaleTimeString("vi-VN");
+      if (analyze) { await post("api/analyze", {}); view = ""; tick(); }
+    } catch { $("#saved").textContent = "Chưa lưu được: tome vocab còn chạy không?"; }
+  }, analyze ? 0 : 400);
+}
+
+tick();
+</script>
+</body>
+</html>

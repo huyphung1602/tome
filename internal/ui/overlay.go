@@ -29,6 +29,7 @@ const (
 	overlayImage
 	overlayBookmarks
 	overlayGarden
+	overlayWord // Word Wise popup
 )
 
 const (
@@ -46,6 +47,8 @@ const (
 	menuSearch
 	menuBookmarks
 	menuGarden
+	menuWordWise
+	menuVocab
 	menuWeb
 	menuBack
 	menuQuit
@@ -69,6 +72,16 @@ func (m *Model) menuEntries() []menuEntry {
 		{"search", "/", menuSearch},
 		{"bookmarks", "'", menuBookmarks},
 		{"garden", "ctrl+g", menuGarden},
+	}
+	if m.ww != nil {
+		label := "word wise on"
+		if m.wwOn {
+			label = "word wise off"
+		}
+		items = append(items, menuEntry{label, "w", menuWordWise})
+		if m.vocabPage != nil {
+			items = append(items, menuEntry{"vocabulary", "", menuVocab})
+		}
 	}
 	if m.doc != nil && len(m.doc.Images) > 0 {
 		items = append(items, menuEntry{"images", "i", menuImages})
@@ -104,6 +117,8 @@ func (m *Model) helpRows() [][2]string {
 		{"B", "bookmark / unbookmark the cursor's paragraph"},
 		{"'", "list bookmarks"},
 		{"ctrl+g", "reading garden: a tree for each day you read"},
+		{"w W", "word wise on / off, few, some or all words"},
+		{"e  a", "meaning of an underlined word, add a selected one"},
 		{"", ""},
 		{"t", "show / hide contents"},
 		{"tab", "focus contents (enter jumps, esc leaves)"},
@@ -321,6 +336,9 @@ func (m *Model) caption() string {
 }
 
 func (m *Model) overlayKey(k string) tea.Cmd {
+	if m.overlay == overlayWord {
+		return m.wordKey(k)
+	}
 	switch m.overlay {
 	case overlayMenu:
 		switch k {
@@ -380,6 +398,10 @@ func (m *Model) activateMenu(i int) tea.Cmd {
 		m.overlay, m.bmSel, m.bmTop = overlayBookmarks, 0, 0
 	case menuGarden:
 		m.openGarden()
+	case menuWordWise:
+		return m.toggleWordWise()
+	case menuVocab:
+		return m.openVocabPage(false)
 	case menuWeb:
 		return m.openWeb()
 	case menuImages:
@@ -483,6 +505,8 @@ func place(base []string, rows []string, x, y int) {
 // hit areas for the mouse.
 func (m *Model) drawOverlay(rows []string) {
 	switch m.overlay {
+	case overlayWord:
+		m.drawWord(rows)
 	case overlayMenu:
 		items := m.menuEntries()
 		labelW, keyW := 0, 0
@@ -624,6 +648,17 @@ func (m *Model) overlayMouse(msg tea.MouseMsg) tea.Cmd {
 		return nil
 	}
 	if msg.Action != tea.MouseActionPress || msg.Button != tea.MouseButtonLeft {
+		return nil
+	}
+	if m.overlay == overlayWord {
+		// a click on another underlined word moves the popup there
+		m.overlay, m.wwPop = overlayNone, nil
+		if y := msg.Y - m.textTop(); !m.hit.contains(msg.X, msg.Y) && m.inContent(msg.X, y) {
+			p := m.contentPos(msg.X, y)
+			if spot := m.wwAt(p); spot != nil {
+				m.openWord(spot, p.line)
+			}
+		}
 		return nil
 	}
 	if m.overlay == overlayMenu {

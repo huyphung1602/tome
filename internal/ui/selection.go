@@ -78,8 +78,8 @@ func (m *Model) lineSel(li int) (c0, c1 int) {
 // renderLine draws spans. Columns in [c0, c1) are reversed (selection),
 // columns in matches are underlined (search hits), and columns in current
 // are reversed and bold (the current hit).
-func renderLine(spans []render.Span, c0, c1 int, matches, current [][2]int) string {
-	if c0 >= c1 && len(matches) == 0 && len(current) == 0 {
+func renderLine(spans []render.Span, c0, c1 int, matches, current [][2]int, ww ...[2]int) string {
+	if c0 >= c1 && len(matches) == 0 && len(current) == 0 && len(ww) == 0 {
 		var b strings.Builder
 		for _, s := range spans {
 			b.WriteString(styleFor(s.Style).Render(s.Text))
@@ -94,7 +94,7 @@ func renderLine(spans []render.Span, c0, c1 int, matches, current [][2]int) stri
 		}
 		return false
 	}
-	// 0 plain, 1 match, 2 current, 3 selected
+	// 0 plain, 1 match, 2 current, 3 selected, 4 Word Wise
 	kind := func(col int) int {
 		switch {
 		case col >= c0 && col < c1:
@@ -103,6 +103,8 @@ func renderLine(spans []render.Span, c0, c1 int, matches, current [][2]int) stri
 			return 2
 		case in(col, matches):
 			return 1
+		case in(col, ww):
+			return 4
 		}
 		return 0
 	}
@@ -123,6 +125,11 @@ func renderLine(spans []render.Span, c0, c1 int, matches, current [][2]int) stri
 				st = st.Reverse(true).Bold(true)
 			case 3:
 				st = st.Reverse(true)
+			case 4:
+				// a dashed underline in a muted color, which lipgloss can't do
+				b.WriteString(wwUnderline + st.Render(run.String()) + wwUnderlineOff)
+				run.Reset()
+				return
 			}
 			b.WriteString(st.Render(run.String()))
 			run.Reset()
@@ -139,6 +146,16 @@ func renderLine(spans []render.Span, c0, c1 int, matches, current [][2]int) stri
 	}
 	return b.String()
 }
+
+// Word Wise's underline: dashed (SGR 4:5) in bright black (SGR 58), or a
+// plain underline under NO_COLOR. Terminals without dashed underlines
+// draw a plain one.
+var wwUnderline, wwUnderlineOff = func() (string, string) {
+	if noColor {
+		return "\x1b[4m", "\x1b[24m"
+	}
+	return "\x1b[4:5m\x1b[58:5:8m", "\x1b[59m\x1b[24m"
+}()
 
 // cutCols returns the part of s between display columns c0 and c1.
 func cutCols(s string, c0, c1 int) string {
@@ -273,6 +290,12 @@ func (m *Model) selectMouse(msg tea.MouseMsg) (cmd tea.Cmd, handled bool) {
 			m.sel.lastClick, m.sel.lastClickPos = m.sel.pressAt, m.sel.anchor
 			// a click (not a drag) in the left margin toggles a bookmark
 			m.setCursor(m.sel.anchor.line) // a click moves the cursor, like vim
+			if m.sel.pressX >= m.contentX {
+				if spot := m.wwAt(m.sel.anchor); spot != nil {
+					m.openWord(spot, m.sel.anchor.line)
+					return nil, true
+				}
+			}
 			if m.sel.pressX < m.contentX && !m.doc.Lines[m.sel.anchor.line].Blank() {
 				return m.flash(m.toggleBookmark(m.sel.anchor.line)), true
 			}

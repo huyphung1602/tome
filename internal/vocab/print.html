@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bookmark từ vựng</title>
+<style id="pagesize">@page { size: A4 landscape; margin: 0; }</style>
+<style>
+* { box-sizing: border-box; }
+body { margin: 0; background: #e9e4da; color: #1d1b17; font-family: -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif; }
+.bar { position: sticky; top: 0; z-index: 2; background: #fffdf8; border-bottom: 1px solid #ddd4c2; padding: 10px 20px; display: flex; gap: 14px; flex-wrap: wrap; align-items: center; font-size: 14px; }
+.bar b { font-family: Georgia, serif; font-size: 16px; }
+.bar label { display: flex; gap: 6px; align-items: center; }
+.bar select, .bar button { font: inherit; padding: 5px 9px; border: 1px solid #d5cbb7; border-radius: 6px; background: #fff; }
+.bar button.go { background: #b3541e; border-color: #b3541e; color: #fff; font-weight: 600; cursor: pointer; }
+.bar .hint { color: #857c6d; font-size: 13px; }
+#sheets { padding: 24px 0 60px; }
+.sheet { width: 297mm; height: 210mm; margin: 0 auto 24px; background: #fff; box-shadow: 0 4px 18px rgba(0, 0, 0, .12); display: flex; justify-content: center; padding: 10mm 0; }
+.strip { width: 70mm; height: 190mm; border: .25mm dashed #b9b0a0; border-right: 0; padding: 4.5mm 4mm 3.5mm; overflow: hidden; display: flex; flex-direction: column; }
+.strip:last-child { border-right: .25mm dashed #b9b0a0; }
+.strip .head { font: 600 7pt sans-serif; letter-spacing: .08em; text-transform: uppercase; color: #8a8070; border-bottom: .2mm solid #d9d0bf; padding-bottom: 1.5mm; margin-bottom: 1.5mm; display: flex; justify-content: space-between; }
+.body { flex: 1; overflow: hidden; }
+.ch { font: 700 var(--h) Georgia, serif; margin: 2.2mm 0 1mm; }
+.ch small { font: 400 calc(var(--fs) * .85) sans-serif; color: #857c6d; }
+.e { display: grid; grid-template-columns: 6.5mm minmax(0, 1fr); column-gap: 1.5mm; font-size: var(--fs); line-height: 1.28; padding: .9mm 0; border-top: .15mm solid #eee7da; break-inside: avoid; }
+.e .pg { color: #8a8070; font-variant-numeric: tabular-nums; text-align: right; }
+.e .t { font-family: Georgia, serif; font-weight: 700; }
+.e .n { color: #6f675a; font-size: calc(var(--fs) * .88); }
+.e .x { grid-column: 2; }
+/* phone: one column that the PDF viewer scrolls, a chapter per page */
+.phone { width: 90mm; margin: 0 auto; background: #fff; box-shadow: 0 4px 18px rgba(0, 0, 0, .12); padding: 7mm 6mm; }
+.phone h1 { font: 700 15pt Georgia, serif; margin: 0 0 1mm; }
+.phone .by { color: #857c6d; font-size: 9pt; margin-bottom: 4mm; }
+.phone h2 { font: 700 13pt/1.25 Georgia, serif; margin: 0 0 1mm; break-before: page; }
+.phone h2.first { break-before: auto; }
+.phone .sub { color: #857c6d; font-size: 8.5pt; margin-bottom: 2mm; }
+.phone .e { grid-template-columns: 8mm minmax(0, 1fr); font-size: 10.5pt; line-height: 1.32; padding: 1.6mm 0; }
+.phone .c { grid-column: 2; font: italic 9pt/1.35 Georgia, serif; color: #857c6d; }
+.phone .c b { color: #1d1b17; font-style: normal; }
+@media print {
+  body { background: #fff; }
+  .bar { display: none; }
+  #sheets { padding: 0; }
+  .sheet { margin: 0; box-shadow: none; break-after: page; }
+  .phone { width: auto; margin: 0; box-shadow: none; padding: 0; }
+}
+</style>
+</head>
+<body>
+<div class="bar">
+  <b id="title"></b>
+  <label>Khổ <select id="mode"><option value="a4">Bookmark A4 để in</option><option value="phone">PDF cho điện thoại</option></select></label>
+  <label>Mức <select id="level"><option value="3">Ít (chắc chắn chưa biết)</option><option value="2" selected>Vừa</option><option value="1">Đủ</option></select></label>
+  <label>Từ chương <select id="from"></select></label>
+  <label>tới <select id="to"></select></label>
+  <label>Chữ <select id="size"><option value="7.2">nhỏ</option><option value="8" selected>vừa</option><option value="9">to</option></select></label>
+  <button class="go" onclick="print()">In / Lưu PDF</button>
+  <span class="hint" id="count"></span>
+</div>
+<div id="sheets"></div>
+<script>
+const DECK = /*DECK*/null;
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+$("#title").textContent = DECK.title;
+document.title = "Bookmark · " + DECK.title;
+const done = DECK.chapters.map((c, i) => [c, i]).filter(([c]) => c.done);
+for (const id of ["from", "to"]) $("#" + id).innerHTML = done.map(([c, i]) => `<option value="${i}">${i + 1}. ${esc(c.title)}</option>`).join("");
+$("#to").selectedIndex = done.length - 1;
+
+function el(html) { const t = document.createElement("template"); t.innerHTML = html.trim(); return t.content.firstChild; }
+
+function layout() {
+  const phone = $("#mode").value === "phone";
+  $("#pagesize").textContent = phone ? "@page { size: 90mm 170mm; margin: 7mm 6mm; }" : "@page { size: A4 landscape; margin: 0; }";
+  $("#size").disabled = phone;
+  if (phone) return layoutPhone();
+  const level = +$("#level").value, from = +$("#from").value, to = +$("#to").value, fs = +$("#size").value;
+  const root = $("#sheets"); root.innerHTML = "";
+  root.style.setProperty("--fs", fs + "pt"); root.style.setProperty("--h", (fs + 2.5) + "pt");
+  let sheet, strip, body, n = 0, total = 0, chapter = "";
+  const newStrip = () => {
+    if (!sheet || sheet.children.length === 4) { sheet = el(`<div class="sheet"></div>`); root.append(sheet); }
+    n++;
+    strip = el(`<div class="strip"><div class="head"><span>${esc(DECK.title)}</span><span>${n}</span></div><div class="body"></div></div>`);
+    sheet.append(strip); body = strip.querySelector(".body");
+  };
+  const fits = () => body.scrollHeight <= body.clientHeight;
+  // put nodes in the strip together, or start a new strip with them
+  const place = (nodes, cont) => {
+    if (!strip) newStrip();
+    nodes.forEach(x => body.append(x));
+    if (fits()) return;
+    nodes.forEach(x => x.remove());
+    newStrip();
+    if (cont) body.append(el(`<div class="ch">${esc(chapter)} <small>(tiếp)</small></div>`));
+    nodes.forEach(x => body.append(x));
+  };
+  for (const [ch, i] of done) {
+    if (i < from || i > to) continue;
+    const es = ch.entries.filter(e => e.level >= level);
+    chapter = ch.title;
+    const head = el(`<div class="ch">${esc(ch.title)} <small>${ch.first ? `tr. ${ch.first}–${ch.last}` : ""}</small></div>`);
+    const row = e => el(`<div class="e"><span class="pg">${e.page || ""}</span><span><span class="t">${esc(e.text)}</span> ${esc(e.meaning)}${e.note ? `<div class="n">${esc(e.note)}</div>` : ""}</span></div>`);
+    if (!es.length) { place([head]); continue; }
+    place([head, row(es[0])]); // a heading never ends a strip alone
+    for (const e of es.slice(1)) place([row(e)], true);
+    total += es.length;
+  }
+  $("#count").textContent = `${total} mục · ${n} thẻ · ${root.children.length} tờ A4 ngang. Cắt theo đường gạch.`;
+}
+// the phone PDF: every chapter on its own pages, with the words around
+// each item to spot it on the printed page
+function layoutPhone() {
+  const level = +$("#level").value, from = +$("#from").value, to = +$("#to").value;
+  let html = `<h1>${esc(DECK.title)}</h1><div class="by">${esc(DECK.author)} · thẻ từ vựng</div>`, total = 0, first = true;
+  for (const [ch, i] of done) {
+    if (i < from || i > to) continue;
+    const es = ch.entries.filter(e => e.level >= level);
+    total += es.length;
+    html += `<h2${first ? ` class="first"` : ""}>${esc(ch.title)}</h2><div class="sub">${ch.first ? `Trang ${ch.first}–${ch.last} · ` : ""}${es.length} mục</div>`;
+    first = false;
+    for (const e of es) html += `<div class="e"><span class="pg">${e.page || ""}</span><span><span class="t">${esc(e.text)}</span> ${esc(e.meaning)}${e.note ? `<div class="n">${esc(e.note)}</div>` : ""}</span><div class="c">${esc(e.before)}<b>${esc(e.text)}</b>${esc(e.after)}</div></div>`;
+  }
+  $("#sheets").innerHTML = `<div class="phone">${html}</div>`;
+  $("#count").textContent = `${total} mục. Bấm In, chọn "Lưu dưới dạng PDF", rồi gửi file sang điện thoại.`;
+}
+if (new URLSearchParams(location.search).get("mode") === "phone") $("#mode").value = "phone";
+for (const id of ["mode", "level", "from", "to", "size"]) $("#" + id).onchange = layout;
+document.fonts.ready.then(layout);
+</script>
+</body>
+</html>

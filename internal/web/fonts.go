@@ -23,3 +23,10 @@ func fontFaces(base string) string {
 		face("Be Vietnam Pro", "bevietnampro-semibold.woff2", "600 800", "normal") +
 		face("Be Vietnam Pro", "bevietnampro-semibolditalic.woff2", "600 800", "italic")
 }
+
+// Font returns a bundled font file, e.g. "literata.woff2", for other
+// pages tome serves.
+func Font(name string) ([]byte, error) { return fontFiles.ReadFile("fonts/" + name) }
+
+// FontFaces declares the bundled fonts served under base + "fonts/".
+func FontFaces(base string) string { return fontFaces(base) }

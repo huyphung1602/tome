@@ -18,6 +18,9 @@ const defaultReadHeight = 36
 // shadow root so its CSS can't break the page around it.
 func buildPage(book *epub.Book, base string, theme Theme, readHeight int) []byte {
 	body, inline := bookHTML(book, base)
+	if inline == nil {
+		inline = []string{} // a book without inline styles: the page loops over them
+	}
 
 	var sheets []string
 	for i := range book.Styles {
@@ -159,6 +162,17 @@ body.finding #find { display: inline-flex; } body.finding #where { display: none
 .popup { position: absolute; z-index: 5; display: none; background: var(--bg); border: 1px solid var(--line); border-radius: 8px;
   padding: 1rem 1.25rem; box-shadow: 0 8px 30px rgba(0,0,0,.18); }
 .popup.open { display: block; }
+#wwpop { position: absolute; z-index: 6; display: none; max-width: 22rem; background: var(--bg); border: 1px solid var(--line); border-radius: 8px;
+  padding: .75rem 1rem .6rem; box-shadow: 0 8px 30px rgba(0,0,0,.18); font-size: 14px; line-height: 1.45; }
+#wwpop.open { display: block; }
+#wwBtn.on { color: var(--fg); }
+#wwpop .t { display: flex; justify-content: space-between; gap: 1rem; font-weight: 600; }
+#wwpop .t span { color: var(--muted); font-weight: 400; font-size: 12px; }
+#wwpop .m { margin: .25rem 0 0; } #wwpop .n { color: var(--muted); font-style: italic; margin: .2rem 0 0; }
+#wwpop .k { margin-top: .6rem; display: flex; justify-content: space-between; align-items: center; color: var(--muted); font-size: 12px; }
+#wwpop button, #wwadd { font: inherit; font-size: 12px; color: var(--fg); background: transparent; border: 1px solid var(--line); border-radius: 4px; padding: .1rem .5rem; cursor: pointer; }
+#wwpop button:hover, #wwadd:hover { border-color: var(--fg); }
+#wwadd { position: absolute; z-index: 6; display: none; background: var(--bg); box-shadow: 0 4px 14px rgba(0,0,0,.15); }
 .popup h2 { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 .5rem; }
 #marks { width: 30rem; max-height: 60vh; overflow-y: auto; }
 #markList .row { display: grid; grid-template-columns: 1fr auto; gap: .75rem; padding: .35rem .5rem; border-radius: 6px; cursor: pointer; }
@@ -213,11 +227,14 @@ body.finding #find { display: inline-flex; } body.finding #where { display: none
     <button id="findBtn" title="search (/)"><kbd>/</kbd>search</button>
     <button id="marksBtn" title="bookmarks (')"><kbd>'</kbd>bookmarks</button>
     <button id="gardenBtn" title="reading garden (ctrl+g)"><kbd>⌃g</kbd>garden</button>
+    <button id="wwBtn" title="underline the words you may not know (w), fewer or more with W"><kbd>w</kbd><span>word wise</span></button>
+    <button id="vocabBtn" title="your level, and cards to print or read on a phone (V)"><kbd>V</kbd>vocabulary</button>
     <button id="gear" title="theme and font"><kbd>,</kbd>settings</button></span></div>
   <nav id="toc">{{TOC}}</nav>
   <div id="page"><div id="book"></div></div>
   <div id="status"><span><span id="where"></span><span id="find"><span>/</span><input id="q" autocomplete="off" spellcheck="false"><span id="count"></span></span><span id="note"></span></span><span id="sync"></span></div>
 </div>
+<div id="wwpop"></div><button id="wwadd">+ add to card</button>
 <div id="marks" class="popup"><h2>bookmarks</h2><div id="markList"></div>
   <p class="hint">B bookmarks the paragraph at the top · or click the left margin next to a paragraph</p></div>
 <div id="garden"><div class="wrap">
@@ -276,6 +293,9 @@ for (const css of data.inline) { const s = document.createElement("style"); s.te
 // after the book's CSS: the reading font and theme colors win, like in tome
 const theme = document.createElement("style");
 theme.textContent = ` + "`" + `
+/* in a layer: important rules in a layer beat the book's own important
+   rules, however specific, so its black text can't hide on a dark theme */
+@layer tome {
 /* :where() keeps this at :host specificity so the colors below win */
 :host :where(*:not(img, svg, svg *)) { color: inherit !important; background-color: transparent !important; border-color: var(--line) !important; }
 :host :where(p, li, dd, blockquote, div, span, td, th) { font-family: var(--font) !important; }
@@ -289,6 +309,13 @@ theme.textContent = ` + "`" + `
 :host :is(.m, .mi, .mf, .mh, .mo, .il) { color: var(--num) !important; }
 :host :is(.c, .c1, .cm, .cs, .ch, .cp) { color: var(--muted) !important; font-style: italic; }
 :host(.dark) img { background: #fff; }
+/* Word Wise: the words the reader may not know */
+:host .tome-ww { text-decoration: underline dashed !important; text-decoration-color: color-mix(in srgb, var(--muted) 75%, transparent) !important;
+  text-decoration-thickness: 1px !important; text-underline-offset: .25em; cursor: pointer; }
+:host .tome-ww:hover, :host .tome-ww.tome-ww-on { text-decoration-color: var(--accent) !important; }
+/* a heading that links back to the contents keeps the heading's color */
+:host :is(h1, h2, h3, h4, h5, h6) a { color: inherit !important; }
+}
 ` + "`" + `;
 const content = document.createElement("div");
 content.innerHTML = data.html;
@@ -372,7 +399,7 @@ function status() {
   const max = page.scrollHeight - page.clientHeight;
   const pct = max > 0 ? Math.round(100 * page.scrollTop / max) : 100;
   document.getElementById("where").textContent = (cur >= 0 ? links[cur].textContent + " · " : "") + pct + "%" +
-    (gardenView ? " · " + gardenView.today : "");
+    (gardenView ? " · " + gardenView.today : "") + (vocab && vocab.on ? " · ww " + wwLevels[vocab.level] : "");
 }
 
 // ---- keys, like tome: pages turn by the whole frame
@@ -438,6 +465,7 @@ function connect() {
     renderMarks();
     if (before !== null && before !== marks.length) note(marks.length > before ? "bookmarked" : "bookmark removed");
   });
+  es.addEventListener("vocab", e => { vocab = JSON.parse(e.data); applyVocab(); });
   es.addEventListener("garden", e => { gardenView = JSON.parse(e.data); status(); if (gardenEl.classList.contains("open")) renderGarden(); });
   es.addEventListener("error", () => { label.textContent = "tome closed"; });
 }
@@ -716,6 +744,182 @@ function active() {
   fetch(data.base + "active", { method: "POST" }).catch(() => {});
 }
 for (const ev of ["keydown", "wheel", "mousemove", "pointerdown", "touchstart"]) addEventListener(ev, active, { passive: true });
+
+// ---- Word Wise: tome sends each chapter's card; hard words get a dashed
+// underline and a click shows the meaning. Ticks and additions go to tome.
+var vocab = null, wwOpen = null; // var: status() runs before this line does
+const wwLevels = { 3: "few", 2: "some", 1: "all" };
+function wwFold(s) { return s.toLowerCase().replace(/[’‘ʼ]/g, "'").replace(/[“”]/g, '"').replace(/[–—]/g, "-"); }
+function wwClear() {
+  for (const sp of [...root.querySelectorAll(".tome-ww")]) {
+    const parent = sp.parentNode;
+    parent.replaceChild(document.createTextNode(sp.textContent), sp);
+    parent.normalize();
+  }
+}
+// wwWrap underlines a chapter's items, in reading order, at word boundaries
+function wwWrap(sec, items) {
+  // the chapter's text as one string, white space collapsed, each
+  // character mapped back to its text node, blocks kept apart by a space
+  const chars = [], nodes = [], offs = [];
+  const walker = document.createTreeWalker(sec, NodeFilter.SHOW_TEXT);
+  let prevBlock = null;
+  const space = (n, i) => { if (chars.length && chars[chars.length - 1] !== " ") { chars.push(" "); nodes.push(n); offs.push(i); } };
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    const blk = n.parentElement && n.parentElement.closest("p, li, h1, h2, h3, h4, h5, h6, pre, td, th, div, blockquote, figcaption, dt, dd");
+    if (blk !== prevBlock) space(n, 0);
+    prevBlock = blk;
+    const t = n.data;
+    for (let i = 0; i < t.length; i++) {
+      if (/\s/.test(t[i])) space(n, i);
+      else { chars.push(wwFold(t[i])); nodes.push(n); offs.push(i); }
+    }
+  }
+  const hay = chars.join(""), isWord = c => /[\p{L}\p{N}]/u.test(c || "");
+  const found = [];
+  let from = 0;
+  for (const [k, it] of items.entries()) {
+    const key = wwFold(it.text.trim()).replace(/\s+/g, " ");
+    if (!key) continue;
+    const at = start => {
+      for (let i = hay.indexOf(key, start); i >= 0; i = hay.indexOf(key, i + 1)) {
+        const okStart = !(isWord(hay[i - 1]) && isWord(hay[i]));
+        const okEnd = !(isWord(hay[i + key.length - 1]) && isWord(hay[i + key.length]));
+        if (okStart && okEnd) return i;
+      }
+      return -1;
+    };
+    let i = at(from);
+    if (i < 0) i = at(0);
+    if (i < 0) continue;
+    found.push([i, i + key.length, k]);
+    from = i + key.length;
+  }
+  // wrap from the end so earlier offsets stay valid
+  found.sort((a, b) => b[0] - a[0]);
+  for (const [s, e, k] of found) {
+    // the pieces of the match, one per text node, last first
+    const pieces = [];
+    for (let i = s; i < e; i++) {
+      const last = pieces[pieces.length - 1];
+      if (last && last.node === nodes[i]) last.end = offs[i] + 1;
+      else pieces.push({ node: nodes[i], start: offs[i], end: offs[i] + 1 });
+    }
+    for (const p of pieces.reverse()) {
+      if (p.end > p.node.data.length) p.end = p.node.data.length;
+      if (p.start >= p.end) continue;
+      const mid = p.node.splitText(p.start);
+      mid.splitText(p.end - p.start);
+      const sp = document.createElement("span");
+      sp.className = "tome-ww"; sp.dataset.k = k;
+      mid.parentNode.replaceChild(sp, mid);
+      sp.appendChild(mid);
+    }
+  }
+}
+function applyVocab() {
+  wwClose();
+  const y = page.scrollTop;
+  wwClear();
+  index = null; // search reads the text nodes again
+  if (vocab && vocab.on) {
+    for (const [spine, items] of Object.entries(vocab.chapters || {})) {
+      const sec = root.getElementById("c" + spine);
+      if (sec) wwWrap(sec, items.filter(it => !it.known && (it.added || it.level >= vocab.level)).map(it => it));
+    }
+  }
+  page.scrollTop = y;
+  status();
+  const btn = document.getElementById("wwBtn");
+  btn.classList.toggle("on", !!(vocab && vocab.on));
+  btn.querySelector("span").textContent = vocab && vocab.on ? "word wise: " + wwLevels[vocab.level] : "word wise";
+}
+function vocabPage() { fetch(data.base + "vocabpage", { method: "POST" }).then(r => { if (!r.ok) note("run tome vocab for this book"); }).catch(() => note("tome isn't running")); }
+document.getElementById("vocabBtn").addEventListener("click", e => { e.stopPropagation(); vocabPage(); });
+document.getElementById("wwBtn").addEventListener("click", e => {
+  e.stopPropagation();
+  if (vocab) wwSet(!vocab.on, vocab.level); else note("word wise needs tome running");
+});
+function wwItem(sp) {
+  const sec = sp.closest("section.tome-chapter"); if (!sec || !vocab) return null;
+  const spine = sec.id.slice(1), items = (vocab.chapters[spine] || []).filter(it => !it.known && (it.added || it.level >= vocab.level));
+  return { spine: +spine, item: items[+sp.dataset.k] };
+}
+function wwClose() {
+  document.getElementById("wwpop").classList.remove("open");
+  for (const s of root.querySelectorAll(".tome-ww-on")) s.classList.remove("tome-ww-on");
+  wwOpen = null;
+}
+function wwShow(sp) {
+  const w = wwItem(sp); if (!w || !w.item) return;
+  wwClose();
+  const it = w.item, pop = document.getElementById("wwpop");
+  pop.innerHTML = '<div class="t">' + esc(it.text) + (it.page ? "<span>p." + it.page + "</span>" : "") + "</div>" +
+    '<p class="m">' + esc(it.meaning || "") + "</p>" + (it.note ? '<p class="n">' + esc(it.note) + "</p>" : "") +
+    '<div class="k"><span>k known · esc close</span><button>known</button></div>';
+  pop.querySelector("button").addEventListener("click", e => { e.stopPropagation(); wwKnown(); });
+  for (const s of root.querySelectorAll('.tome-ww[data-k="' + sp.dataset.k + '"]')) if (s.closest("section") === sp.closest("section")) s.classList.add("tome-ww-on");
+  pop.classList.add("open");
+  const r = sp.getBoundingClientRect();
+  let top = r.bottom + scrollY + 6;
+  if (top + pop.offsetHeight > innerHeight - 8) top = r.top + scrollY - pop.offsetHeight - 6;
+  pop.style.left = Math.max(8, Math.min(r.left + scrollX, innerWidth - pop.offsetWidth - 8)) + "px";
+  pop.style.top = Math.max(8, top) + "px";
+  wwOpen = w;
+}
+function wwKnown() {
+  if (!wwOpen) return;
+  const w = wwOpen; wwClose();
+  fetch(data.base + "known?c=" + w.spine + "&t=" + encodeURIComponent(w.item.text), { method: "POST" })
+    .then(() => note("“" + w.item.text + "” marked known")).catch(() => note("tome isn't running"));
+}
+function wwSet(on, level) {
+  fetch(data.base + "ww?on=" + (on ? 1 : 0) + "&l=" + level, { method: "POST" }).catch(() => note("tome isn't running"));
+}
+root.addEventListener("click", e => {
+  const sp = e.target.closest && e.target.closest(".tome-ww");
+  if (!sp || String(getSelection())) return;
+  e.stopPropagation();
+  wwShow(sp);
+});
+document.getElementById("wwpop").addEventListener("click", e => e.stopPropagation());
+document.addEventListener("click", () => { wwClose(); document.getElementById("wwadd").style.display = "none"; });
+// a selection in the book can go on its chapter's card
+const wwAdd = document.getElementById("wwadd");
+let wwSel = null;
+page.addEventListener("mouseup", e => {
+  setTimeout(() => {
+    const text = String(getSelection()).replace(/\s+/g, " ").trim();
+    const el = root.elementFromPoint ? root.elementFromPoint(e.clientX, e.clientY) : null;
+    const sec = el && el.closest("section.tome-chapter");
+    if (!vocab || !vocab.on || !text || text.length > 120 || !sec) { wwAdd.style.display = "none"; return; }
+    wwSel = { spine: +sec.id.slice(1), text };
+    wwAdd.style.left = Math.min(e.clientX + scrollX + 8, innerWidth - 140) + "px";
+    wwAdd.style.top = (e.clientY + scrollY + 12) + "px";
+    wwAdd.style.display = "block";
+  }, 0);
+});
+wwAdd.addEventListener("mousedown", e => e.preventDefault()); // keep the selection
+wwAdd.addEventListener("click", async e => {
+  e.stopPropagation();
+  wwAdd.style.display = "none";
+  if (!wwSel) return;
+  note("adding “" + wwSel.text + "”…");
+  try {
+    const r = await fetch(data.base + "add?c=" + wwSel.spine + "&t=" + encodeURIComponent(wwSel.text), { method: "POST" });
+    note(await r.text());
+  } catch { note("tome isn't running"); }
+  getSelection().removeAllRanges();
+});
+addEventListener("keydown", e => {
+  if (e.metaKey || e.ctrlKey || e.altKey || e.target === q) return;
+  if (wwOpen && e.key === "k") { e.preventDefault(); e.stopImmediatePropagation(); wwKnown(); return; }
+  if (wwOpen && e.key === "Escape") { wwClose(); return; }
+  if (!vocab) return;
+  if (e.key === "w") wwSet(!vocab.on, vocab.level);
+  else if (e.key === "W") wwSet(true, vocab.on ? { 2: 1, 1: 3, 3: 2 }[vocab.level] : vocab.level);
+  else if (e.key === "V") vocabPage();
+}, true);
 
 apply();
 Promise.all([...root.querySelectorAll("link")].map(l => new Promise(r => { l.onload = l.onerror = r; }))).then(() => {

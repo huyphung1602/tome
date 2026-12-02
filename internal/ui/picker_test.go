@@ -169,3 +169,25 @@ func TestPickerNarrowFitsStrip(t *testing.T) {
 		}
 	}
 }
+
+func TestPickerMarksBooksWithCards(t *testing.T) {
+	lib, root := scanned(t, "alice.epub", "pride.epub")
+	p := NewPicker(lib, nil, root, "", "", 0)
+	asked := 0
+	p.SetCards(func(path string) bool { asked++; return strings.HasSuffix(path, "pride.epub") })
+	p.Update(tea.WindowSizeMsg{Width: 100, Height: 20})
+	for i := 0; i < 50 && !p.done; i++ {
+		p.Update(tickMsg{})
+		time.Sleep(10 * time.Millisecond)
+	}
+	p.View()
+	v := plain(p.View())
+	for _, l := range strings.Split(v, "\n") {
+		if strings.Contains(l, "pride") != strings.Contains(l, " Aa ") {
+			t.Errorf("badge wrong on %q", l)
+		}
+	}
+	if asked != 2 {
+		t.Errorf("asked %d times for 2 books over two draws", asked)
+	}
+}

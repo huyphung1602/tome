@@ -18,6 +18,7 @@ Open a book, and tome gives you a quiet page: one readable column, a table of co
 - **Saved progress**: each book reopens at the paragraph you were reading, even after a window resize.
 - **Search and bookmarks**: find any phrase in the book, bookmark paragraphs, and jump back to them later.
 - **Reading garden**: tome counts the minutes you spend reading each day, across all your books, and grows a tree for each day. Read longer and the tree grows bigger, then flowers and bears fruit. See this week above your books, or press `ctrl+g` for the whole garden, in the terminal or the browser view.
+- **Word Wise**: the words you may not know get a dashed underline, and a click shows their meaning in that sentence, in Vietnamese. The same cards print as bookmarks for the paper book. See [Word Wise](#word-wise-and-vocabulary-cards).
 - **Keyboard and mouse**: Vim keys, clicks and scrolling all work. Drag over text to copy clean paragraphs.
 - **Browser view**: press `o`, or click the book title, to open the book in your browser at the paragraph you're reading. Scrolling in either one moves the other. The page has the same calm frame, with a terminal theme that takes your terminal's colors, a light and a dark theme, and mono, serif or sans text. Search and bookmarks work there too, and bookmarks are shared with tome.
 
@@ -63,11 +64,25 @@ The buttons above the text show the most useful keys: `t` for the table of conte
 | `/` | search, then `n` `N` between matches |
 | `B` and `'` | bookmark a paragraph, list bookmarks |
 | `ctrl+g` | your reading garden: a tree for each day you read |
+| `w` `W` | Word Wise on or off, fewer or more words |
+| `e` | meaning of the underlined word on the cursor line (or click it) |
+| drag, then `a` | add a word the card missed |
 | `t` | show or hide the contents |
 | `-` `+` | shorter or taller page |
 | `i` | view the image on screen |
 | `o` | open the book in your browser (or click its title) |
 | `esc` | step back: close a panel, clear a search, then back to your books |
+
+## Word Wise and vocabulary cards
+
+For English books, tome helps with the words and phrases you may not know, on screen and on paper. It needs [Claude Code](https://claude.com/claude-code) installed.
+
+1. **Once:** press `w` in a book. Your browser opens on the book's first chapter: click each word you don't know, drag over each phrase, and leave the rest. Claude works out your level from that, and Word Wise turns on. Marking again later, from the vocabulary page, revises your level rather than starting over.
+2. **Reading in tome:** the words you may not know get a dashed underline. Click one, or press `e`, for its meaning in that sentence, in Vietnamese. `k` in the popup marks it known; drag over a word the card missed and press `a` to add it. Cards are made for the chapter you are reading and the next, so unread chapters cost nothing. Books with cards show `Aa` in the book list.
+3. **Reading on paper:** menu `m` → vocabulary (or `V` in the browser view) opens the vocabulary page for the book. Print bookmark strips to keep inside the book, save a PDF sized for a phone, or scan the QR code to open the cards on a phone on the same Wi-Fi. Each line has the print page, the word, and its meaning. On the phone, tap what you knew and type what the card missed.
+4. **After the book:** tome suggests updating your level. The vocabulary page reads what you ticked and added, and the next book's cards fit you better.
+
+`tome vocab book.epub` opens the same page without the reader, for a book you only read on paper. Use `-model` to pick the Claude model (`sonnet` by default).
 
 ## Images
 
@@ -83,7 +98,7 @@ Set `TOME_IMAGES=inline`, `modal` or `off` to choose for yourself.
 
 ## Settings
 
-There is no config file. Your reading position, bookmarks, reading time and layout are saved in `~/.local/state/tome/` (or `$XDG_STATE_HOME/tome/`). Set `NO_COLOR=1` for plain text without colors.
+There is no config file. Your reading position, bookmarks, reading time, layout and vocabulary cards are saved in `~/.local/state/tome/` (or `$XDG_STATE_HOME/tome/`). Set `NO_COLOR=1` for plain text without colors.
 
 ## Development
 

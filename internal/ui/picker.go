@@ -47,6 +47,25 @@ type Picker struct {
 	setGoal func(int)
 	now     func() time.Time
 	garden  *gardenScreen
+
+	hasCards func(path string) bool // the book has vocabulary cards
+	cards    map[string]bool        // hasCards, asked once per book
+}
+
+// SetCards marks the books that have vocabulary cards.
+func (p *Picker) SetCards(has func(path string) bool) { p.hasCards, p.cards = has, map[string]bool{} }
+
+// carded reports whether a book has cards, asking once.
+func (p *Picker) carded(path string) bool {
+	if p.hasCards == nil {
+		return false
+	}
+	has, ok := p.cards[path]
+	if !ok {
+		has = p.hasCards(path)
+		p.cards[path] = has
+	}
+	return has
 }
 
 // frameH is the picker's height: the reading frame plus its status line.
@@ -424,7 +443,11 @@ func (p *Picker) entryRow(e pickEntry, sel bool, width int) string {
 	dirW := min(32, max(10, width/3))
 	right += "  " + runewidth.FillRight(runewidth.Truncate(dir, dirW, "…"), dirW)
 
-	leftW := max(10, width-runewidth.StringWidth(mark)-runewidth.StringWidth(right)-2)
+	badge := ""
+	if p.carded(e.path) {
+		badge = " Aa" // vocabulary cards: Word Wise is ready
+	}
+	leftW := max(10, width-runewidth.StringWidth(mark)-runewidth.StringWidth(right)-2-len(badge))
 	title := runewidth.Truncate(e.title, leftW, "…")
 	author := ""
 	if e.author != "" && runewidth.StringWidth(title)+3 < leftW {
@@ -437,7 +460,7 @@ func (p *Picker) entryRow(e pickEntry, sel bool, width int) string {
 		// the selected book takes the theme's accent, like links and keywords
 		mark, t = pickStyle.Render(mark), pickStyle.Render(title)
 	}
-	return mark + t + faint.Render(author) + pad + "  " + faint.Render(right)
+	return mark + t + faint.Render(author) + pad + faint.Render(badge) + "  " + faint.Render(right)
 }
 
 var pickStyle = func() lipgloss.Style {
