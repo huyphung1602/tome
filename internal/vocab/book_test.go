@@ -2,6 +2,7 @@ package vocab
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -149,15 +150,15 @@ func TestWebJSON(t *testing.T) {
 	b.Ensure(2)
 	waitUntil(t, "card", func() bool { return len(b.Entries(2)) > 0 })
 	b.SetKnown(1, "suppresses", true)
-	got := b.WebJSON(true, 3)
+	got := b.WebJSON(true, 3, false)
 	if !strings.Contains(got, `"on":true,"level":3`) || !strings.Contains(got, `"2":[{"text":"suppresses","meaning":"kìm nén","level":3,"known":true}]`) {
 		t.Errorf("web json: %s", got)
 	}
-	if got := b.WebJSON(false, 2); got != `{"on":false,"level":2,"chapters":{}}` {
+	if got := b.WebJSON(false, 2, true); got != `{"on":false,"level":2,"margin":true,"chapters":{}}` {
 		t.Errorf("off: %s", got)
 	}
 	var none *Book
-	if got := none.WebJSON(true, 2); !strings.Contains(got, `"chapters":{}`) {
+	if got := none.WebJSON(true, 2, false); !strings.Contains(got, `"chapters":{}`) {
 		t.Errorf("nil book: %s", got)
 	}
 }
@@ -211,5 +212,76 @@ func TestAttachCalibratesTheFirstChapter(t *testing.T) {
 	waitUntil(t, "revision", func() bool { return len(f.sent()) > n })
 	if p := f.sent()[n]; !strings.Contains(p, "to revise rather than start over") || !strings.Contains(p, "Their marks:") {
 		t.Errorf("re-marking prompt lacks the old profile or the marks:\n%.400s", p)
+	}
+}
+
+func TestRemoveOnlyWhatTheReaderAdded(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	f := &fakeClaude{}
+	dir := t.TempDir()
+	b, _ := Open(ctx, dir, "k", threeChapters(), f.ask)
+	b.profile = &Profile{}
+	b.Ensure(3)
+	waitUntil(t, "card", func() bool { return len(b.Entries(3)) > 0 })
+	if _, err := b.Add(2, []string{"sigh"}); err != nil {
+		t.Fatal(err)
+	}
+	b.SetKnown(2, "sigh", true)
+	if b.Remove(2, "suppresses") {
+		t.Error("removed an item Claude made")
+	}
+	if !b.Remove(2, "Sigh") {
+		t.Fatal("did not remove the added item")
+	}
+	c, _ := Open(ctx, dir, "k", threeChapters(), f.ask)
+	var texts []string
+	for _, e := range c.Entries(3) {
+		texts = append(texts, e.Text)
+	}
+	if strings.Join(texts, "|") != "suppresses" || c.Known(3)["sigh"] {
+		t.Errorf("on disk: %q known %v", texts, c.Known(3))
+	}
+	if b.Remove(2, "sigh") {
+		t.Error("removed twice")
+	}
+}
+
+func TestRedoKeepsAddsAndMarksOldCards(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	f := &fakeClaude{}
+	b, _ := Open(ctx, t.TempDir(), "k", threeChapters(), f.ask)
+	a, _ := Attach(b, -1)
+	b.profile = &Profile{}
+	a.generate(0, -1, false)
+	waitUntil(t, "cards", func() bool { return len(b.Entries(1))*len(b.Entries(2))*len(b.Entries(3)) > 0 })
+	b.Add(0, []string{"sigh"})
+	state := func() []chapterState {
+		rec := httptest.NewRecorder()
+		a.writeState(rec)
+		var st struct{ Chapters []chapterState }
+		json.Unmarshal(rec.Body.Bytes(), &st)
+		return st.Chapters
+	}
+	if st := state(); st[0].Stale || !st[0].Touched || st[1].Touched {
+		t.Errorf("before relevel: %+v", st)
+	}
+	// a revised profile: the cards were made with the old one
+	a.mu.Lock()
+	a.profile = &Profile{Made: time.Now()}
+	a.mu.Unlock()
+	if st := state(); !st[0].Stale || !st[2].Stale {
+		t.Errorf("after relevel: %+v", st)
+	}
+	n := len(f.sent())
+	a.generate(0, -1, true)
+	waitUntil(t, "redo", func() bool { return len(f.sent()) == n+3 && !state()[0].Stale && !state()[2].Stale })
+	var texts []string
+	for _, e := range b.Entries(1) {
+		texts = append(texts, e.Text)
+	}
+	if strings.Join(texts, "|") != "suppresses|sigh" {
+		t.Errorf("redo lost the added item: %q", texts)
 	}
 }

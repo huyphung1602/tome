@@ -50,7 +50,7 @@ func wwModel(t *testing.T, profile bool) (*Model, *vocab.Book) {
 		t.Fatal(err)
 	}
 	m := New(book, state.Position{HideTOC: true}, nil)
-	m.SetWordWise(b, false, 0, nil)
+	m.SetWordWise(b, WWPrefs{}, nil)
 	m.Update(tea.WindowSizeMsg{Width: 40, Height: 30})
 	m.View()
 	return m, b
@@ -238,5 +238,184 @@ func TestVocabularyMenuAndEndHint(t *testing.T) {
 	keys(m, runes("k"), runes("j"))
 	if strings.Contains(m.notice, "finished the book?") {
 		t.Error("the end hint came twice")
+	}
+}
+
+func TestWordWiseRemovesWhatWasAdded(t *testing.T) {
+	m, b := wwModel(t, true)
+	wwOn(t, m, b)
+	x, y := screen(t, m, "giving out to")
+	drag(m, x, y, x+len("giving out to"), y)
+	_, cmd := m.Update(runes("a"))
+	m.Update(cmd())
+	// d on Claude's item says no
+	lx, ly := screen(t, m, "Lorraine")
+	m.Update(mouse(lx+1, ly, tea.MouseButtonLeft, tea.MouseActionPress))
+	m.Update(mouse(lx+1, ly, tea.MouseButtonLeft, tea.MouseActionRelease))
+	keys(m, runes("d"))
+	if len(b.Entries(0)) != 3 || !strings.Contains(m.notice, "only items you added") {
+		t.Errorf("d on Claude's item: notice %q", m.notice)
+	}
+	m.Update(mouse(x+1, y, tea.MouseButtonLeft, tea.MouseActionPress))
+	m.Update(mouse(x+1, y, tea.MouseButtonLeft, tea.MouseActionRelease))
+	if m.overlay != overlayWord || m.wwPop.entry.Text != "giving out to" {
+		t.Fatalf("popup on the added item: %d", m.overlay)
+	}
+	if v := plain(m.View()); !strings.Contains(v, "d remove") {
+		t.Errorf("no hint for d:\n%s", v)
+	}
+	keys(m, runes("d"))
+	if m.overlay != overlayNone || len(b.Entries(0)) != 2 || m.notice != "removed “giving out to”" {
+		t.Errorf("d: overlay %d, %d entries, notice %q", m.overlay, len(b.Entries(0)), m.notice)
+	}
+	m.Update(VocabChanged{Spine: 0})
+	if got := strings.Join(underlined(m.View()), "|"); strings.Contains(got, "giving out to") {
+		t.Errorf("removed item still underlined: %q", got)
+	}
+}
+
+// notesCol is what a view shows from screen column x on, row by row.
+func notesCol(v string, x int) []string {
+	var out []string
+	for _, r := range strings.Split(plain(v), "\n") {
+		rs := []rune(r)
+		if len(rs) > x {
+			out = append(out, strings.TrimSpace(string(rs[x:])))
+		} else {
+			out = append(out, "")
+		}
+	}
+	return out
+}
+
+func TestWordWiseMargin(t *testing.T) {
+	m, b := wwModel(t, true)
+	var saved []WWPrefs
+	m.wwSave = func(p WWPrefs) { saved = append(saved, p) }
+	m.Update(tea.WindowSizeMsg{Width: 120, Height: 30})
+	wwOn(t, m, b)
+	keys(m, runes("M"))
+	if m.noteW == 0 || m.colW != maxColumn {
+		t.Fatalf("margin off at 120 columns: note %d, column %d", m.noteW, m.colW)
+	}
+	if n := len(saved); n == 0 || !saved[n-1].Margin {
+		t.Errorf("margin not saved: %+v", saved)
+	}
+	v := m.View()
+	_, y := screen(t, m, "He puts")
+	notes := notesCol(v, m.noteX)
+	// the phrase's note is by its line (the two notes share the room
+	// around it), the name's comes after it
+	start := -1
+	for r := y - 2; r <= y; r++ {
+		if strings.Contains(notes[r], "puts his hands") {
+			start = r
+		}
+	}
+	if start < 0 {
+		t.Fatalf("no note by row %d:\n%s", y, plain(v))
+	}
+	joined := strings.Join(notes[start:], "\n")
+	// the English, then its meaning in the same flow
+	iMeaning, iName := strings.Index(joined, "tiếng thở dài"), strings.Index(joined, "Lorraine tên riêng")
+	if iMeaning < 0 || iName < iMeaning {
+		t.Errorf("margin:\n%s", joined)
+	}
+	// the text itself still shows which words they are
+	if len(underlined(v)) < 2 {
+		t.Errorf("underlines: %q", underlined(v))
+	}
+	// the cursor's line lights its notes
+	if strings.Contains(plain(v), "▎") {
+		t.Error("marker away from the cursor")
+	}
+	m.setCursor(y - m.textTop() + m.top)
+	if v := plain(m.View()); !strings.Contains(v, "▎") {
+		t.Errorf("no marker for the cursor's notes:\n%s", v)
+	}
+	// a click on a note opens its popup
+	ny := start + strings.Count(joined[:iName], "\n")
+	m.Update(mouse(m.noteX+2, ny, tea.MouseButtonLeft, tea.MouseActionPress))
+	m.Update(mouse(m.noteX+2, ny, tea.MouseButtonLeft, tea.MouseActionRelease))
+	if m.overlay != overlayWord || m.wwPop.entry.Text != "Lorraine" {
+		t.Errorf("click on the note: overlay %d", m.overlay)
+	}
+	keys(m, tea.KeyMsg{Type: tea.KeyEsc})
+	// too narrow: underlines and popups, and it says so
+	m.Update(tea.WindowSizeMsg{Width: 80, Height: 30})
+	if m.noteW != 0 || !strings.Contains(plain(m.View()), "Lorraine") {
+		t.Errorf("narrow: note %d", m.noteW)
+	}
+	keys(m, runes("M"), runes("M"))
+	if !strings.Contains(m.notice, "too narrow") {
+		t.Errorf("notice %q", m.notice)
+	}
+	// M again goes back to popups
+	m.Update(tea.WindowSizeMsg{Width: 120, Height: 30})
+	keys(m, runes("M"))
+	if m.noteW != 0 || m.colW != maxColumn {
+		t.Errorf("popups again: note %d", m.noteW)
+	}
+}
+
+func TestPlaceNotes(t *testing.T) {
+	for _, c := range []struct {
+		ys, hs, want []int
+	}{
+		{[]int{0, 10}, []int{2, 2}, []int{0, 10}},             // apart: where they want
+		{[]int{10, 10, 11}, []int{3, 1, 1}, []int{8, 11, 12}}, // a group, centered on its lines
+		{[]int{1, 1, 1}, []int{3, 3, 3}, []int{0, 3, 6}},      // never above the top
+		{[]int{0, 5, 6}, []int{4, 2, 2}, []int{0, 4, 6}},      // a group pushed by the note above
+	} {
+		if got := placeNotes(c.ys, c.hs, 0, 0); fmt.Sprint(got) != fmt.Sprint(c.want) {
+			t.Errorf("placeNotes(%v, %v) = %v, want %v", c.ys, c.hs, got, c.want)
+		}
+	}
+}
+
+func TestWordWiseClickTogglesPopup(t *testing.T) {
+	m, b := wwModel(t, true)
+	m.Update(tea.WindowSizeMsg{Width: 120, Height: 30})
+	wwOn(t, m, b)
+	click := func(x, y int) {
+		m.Update(mouse(x, y, tea.MouseButtonLeft, tea.MouseActionPress))
+		m.Update(mouse(x, y, tea.MouseButtonLeft, tea.MouseActionRelease))
+	}
+	x, y := screen(t, m, "Lorraine")
+	click(x+1, y)
+	if m.overlay != overlayWord {
+		t.Fatal("first click: no popup")
+	}
+	click(x+2, y)
+	if m.overlay != overlayNone {
+		t.Error("second click on the same word left the popup open")
+	}
+	// another word moves it, the same one closes it
+	px, py := screen(t, m, "suppresses")
+	click(x+1, y)
+	click(px+1, py)
+	if m.overlay != overlayWord || !strings.Contains(m.wwPop.entry.Text, "suppresses") {
+		t.Fatalf("click on another word: overlay %d", m.overlay)
+	}
+	// in the margin: a note toggles its popup too
+	keys(m, tea.KeyMsg{Type: tea.KeyEsc}, runes("M"))
+	m.View()
+	ny := -1
+	for row, n := range m.noteAt {
+		if n.spot.entry.Text == "Lorraine" {
+			ny = row + m.textTop()
+		}
+	}
+	if ny < 0 {
+		t.Fatal("no note for Lorraine")
+	}
+	click(m.noteX+2, ny)
+	if m.overlay != overlayWord || m.wwPop.entry.Text != "Lorraine" {
+		t.Fatalf("note click: overlay %d", m.overlay)
+	}
+	m.View()
+	click(m.noteX+2, ny)
+	if m.overlay != overlayNone {
+		t.Error("second click on the note left the popup open")
 	}
 }

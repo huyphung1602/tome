@@ -12,6 +12,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/mattn/go-runewidth"
 
 	"github.com/huyphung1602/tome/internal/epub"
@@ -133,9 +134,16 @@ type Model struct {
 	// Word Wise (wordwise.go)
 	ww           *vocab.Book
 	wwOn         bool
-	wwLevel      int // the lowest card level underlined: 3, 2 or 1
-	wwSave       func(on bool, level int)
-	webVocab     func(on bool, level int)
+	wwLevel      int  // the lowest card level underlined: 3, 2 or 1
+	wwMargin     bool // meanings in the margin rather than in popups
+	wwSave       func(WWPrefs)
+	webVocab     func(WWPrefs)
+	noteW        int              // margin notes' width now, 0 when off or too narrow
+	noteX        int              // screen column of the margin notes
+	noteAt       map[int]noteSpot // frame row -> the note drawn there
+	phoneFn      func() (url, qr string, err error)
+	phoneURL     string
+	phoneQR      string
 	wwChapter    int                     // the chapter whose cards were last asked for
 	wwSpots      map[int][]wwSpot        // card items found on screen, per chapter; nil after a resize
 	wwKnownCache map[int]map[string]bool // ticked items, per chapter, for one update
@@ -271,6 +279,9 @@ func (m *Model) groupLeft(side bool) int {
 		return m.dragL
 	}
 	w := m.colW + gutterW
+	if m.noteW > 0 {
+		w += noteGap + m.noteW
+	}
 	if side {
 		w += m.tocWidth() + sideGap
 	}
@@ -327,6 +338,16 @@ func (m *Model) layout() {
 		avail -= m.tocWidth()
 	}
 	colW := max(20, min(maxColumn, avail-4))
+	m.noteW = 0
+	if m.wwOn && m.wwMargin {
+		// the notes take what's left beside a full column, then the column
+		// gives up some, down to minNoted
+		rest := avail - 4 - noteGap
+		noteW := min(maxNote, max(minNote, rest-maxColumn))
+		if c := min(maxColumn, rest-noteW); c >= minNoted {
+			colW, m.noteW = c, noteW
+		}
+	}
 	if colW == m.colW && m.doc != nil && (!m.inline || m.layoutH == m.bodyH()) {
 		return
 	}
@@ -515,6 +536,8 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case VocabChanged:
 		delete(m.wwSpots, msg.Spine)
 		return m, nil
+	case phoneMsg:
+		return m, m.phoneOpened(msg)
 	case wwAddedMsg:
 		return m, m.wwAdded(msg)
 	case WebWordWise:
@@ -606,6 +629,8 @@ func (m *Model) key(k string) tea.Cmd {
 		return m.toggleWordWise()
 	case "W":
 		return m.cycleLevel()
+	case "M":
+		return m.toggleMargin()
 	case "e":
 		return m.explain()
 	case "a":
@@ -795,6 +820,10 @@ func (m *Model) mouse(msg tea.MouseMsg) tea.Cmd {
 			return m.openImage(m.doc.Lines[m.top+msg.Y].Image - 1)
 		case !inBody:
 			// the bars and gaps around the text do nothing (yet)
+		case m.noteW > 0 && msg.X >= m.noteX-1:
+			if n, ok := m.noteAt[msg.Y]; ok {
+				m.openWord(n.spot, n.line)
+			}
 		default:
 			cmd, _ := m.selectMouse(msg)
 			return cmd
@@ -902,6 +931,8 @@ func (m *Model) View() string {
 			m.contentX += m.tocWidth() + sideGap
 		}
 		marks := m.gutterMarks()
+		notes := m.wwNotes(bodyH)
+		m.noteX, m.noteAt = m.contentX+m.colW+noteGap, map[int]noteSpot{}
 		for i := 0; i < bodyH; i++ {
 			var b strings.Builder
 			b.WriteString(pad)
@@ -924,7 +955,17 @@ func (m *Model) View() string {
 				}
 				c0, c1 := m.lineSel(li)
 				hits, cur := m.matchRanges(li)
-				b.WriteString(renderLine(m.doc.Lines[li].Spans, c0, c1, hits, cur, m.wwRanges(li)...))
+				text := renderLine(m.doc.Lines[li].Spans, c0, c1, hits, cur, m.wwRanges(li)...)
+				b.WriteString(text)
+				if n, ok := notes[li]; ok {
+					w := ansi.StringWidth(text)
+					if l := m.doc.Lines[li]; l.Image > 0 && l.ImageRow >= 0 && m.doc.Images[l.Image-1].Rows > 0 {
+						w = m.doc.Images[l.Image-1].Pad + m.doc.Images[l.Image-1].Cols
+					}
+					b.WriteString(strings.Repeat(" ", max(0, m.colW-w)+noteGap))
+					b.WriteString(n.render(m.caret))
+					m.noteAt[i] = n.noteSpot
+				}
 			}
 			rows = append(rows, b.String())
 		}

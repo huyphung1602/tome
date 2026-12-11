@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/huyphung1602/tome/internal/epub"
 )
@@ -252,7 +253,7 @@ func (b *Book) card(prof Profile, i int) {
 				}
 			}
 			sortEntries(entries)
-			d.Chapters[i].Entries, d.Chapters[i].Done = entries, true
+			d.Chapters[i].Entries, d.Chapters[i].Done, d.Chapters[i].Made = entries, true, time.Now()
 		})
 		b.Log("%s: %d items (%d not found in the text)", ch.Title, len(entries), len(items)-len(entries))
 	}
@@ -390,6 +391,38 @@ func (b *Book) SetKnown(pos int, text string, known bool) {
 	b.changed(pos)
 }
 
+// Remove takes an item the reader added off the card of the chapter at
+// position pos, with its tick. Claude's items can only be ticked known.
+func (b *Book) Remove(pos int, text string) bool {
+	b.mu.Lock()
+	if pos < 0 || pos >= len(b.chapters) {
+		b.mu.Unlock()
+		return false
+	}
+	gone := false
+	b.loadDeckLocked()
+	for _, e := range b.deck.Chapters[pos].Entries {
+		gone = gone || (e.Added && fold(e.Text) == fold(text))
+	}
+	if gone {
+		b.changeDeckLocked(func(d *Deck) {
+			part := &d.Chapters[pos]
+			var kept []Entry
+			for _, e := range part.Entries {
+				if !e.Added || fold(e.Text) != fold(text) {
+					kept = append(kept, e)
+				}
+			}
+			part.Entries = kept
+		})
+	}
+	b.mu.Unlock()
+	if gone {
+		b.SetKnown(pos, text, false) // calls changed
+	}
+	return gone
+}
+
 // render puts the deck into a page, which then stands alone: it can be
 // saved, sent to a phone and opened without tome.
 func (b *Book) render(page string) []byte {
@@ -431,13 +464,15 @@ type webItem struct {
 }
 
 // WebJSON is Word Wise's state for tome's browser view: on, the level,
-// and the card of every chapter that has one, keyed by spine index.
-func (b *Book) WebJSON(on bool, level int) string {
+// whether meanings show in the margin, and the card of every chapter that
+// has one, keyed by spine index.
+func (b *Book) WebJSON(on bool, level int, margin bool) string {
 	out := struct {
 		On       bool                 `json:"on"`
 		Level    int                  `json:"level"`
+		Margin   bool                 `json:"margin"`
 		Chapters map[string][]webItem `json:"chapters"`
-	}{On: on, Level: level, Chapters: map[string][]webItem{}}
+	}{On: on, Level: level, Margin: margin, Chapters: map[string][]webItem{}}
 	if b != nil && on {
 		b.mu.Lock()
 		for i, p := range b.deck.Chapters {

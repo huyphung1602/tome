@@ -7,19 +7,26 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
+	"time"
 )
 
 // Ask sends a prompt to a model and returns its reply.
 type Ask func(ctx context.Context, system, prompt string) (string, error)
 
 // Claude asks the Claude Code CLI in print mode, so tome needs no API key
-// of its own. TOME_CLAUDE overrides the command.
+// of its own. TOME_AI (or its old name, TOME_CLAUDE) names another command
+// that answers the same way: the system prompt after --system-prompt, the
+// prompt on stdin, the reply on stdout.
 func Claude(model string) Ask {
 	return func(ctx context.Context, system, prompt string) (string, error) {
-		bin := os.Getenv("TOME_CLAUDE")
-		if bin == "" {
-			bin = "claude"
+		bin, env := "claude", ""
+		for _, name := range []string{"TOME_AI", "TOME_CLAUDE"} {
+			if v := os.Getenv(name); v != "" {
+				bin, env = v, name
+				break
+			}
 		}
 		args := []string{"-p", "--tools", "", "--no-session-persistence", "--system-prompt", system}
 		if model != "" {
@@ -31,14 +38,25 @@ func Claude(model string) Ask {
 		var out, errb bytes.Buffer
 		cmd.Stdout, cmd.Stderr = &out, &errb
 		if err := cmd.Run(); err != nil {
-			if _, missing := err.(*exec.Error); missing {
-				return "", fmt.Errorf("tome vocab needs Claude Code (the `claude` command): %w", err)
+			if _, ran := err.(*exec.ExitError); !ran && ctx.Err() == nil { // couldn't start it
+				if env != "" {
+					return "", fmt.Errorf("%s=%s: %w", env, bin, err)
+				}
+				return "", fmt.Errorf("word wise needs Claude Code (the `claude` command), or TOME_AI: %w", err)
 			}
 			msg := strings.TrimSpace(errb.String() + " " + out.String())
-			return "", fmt.Errorf("claude: %v %s", err, clip(msg, 300))
+			return "", fmt.Errorf("%s: %v %s", filepath.Base(bin), err, clip(msg, 300))
 		}
 		return out.String(), nil
 	}
+}
+
+// Model is the model to ask: TOME_MODEL, or sonnet.
+func Model() string {
+	if m := os.Getenv("TOME_MODEL"); m != "" {
+		return m
+	}
+	return "sonnet"
 }
 
 // decode reads the JSON value in a reply, ignoring prose or code fences
@@ -65,15 +83,16 @@ type Mark struct {
 
 // Profile is what Claude worked out about the reader.
 type Profile struct {
-	Summary   string   `json:"summary"`    // for the reader, in Vietnamese
-	Level     string   `json:"level"`      // CEFR, e.g. B2
-	VocabSize int      `json:"vocab_size"` // estimated word families known
-	Weak      []string `json:"weak"`       // in Vietnamese
-	Strong    []string `json:"strong"`     // in Vietnamese
-	Guidance  string   `json:"guidance"`   // for the card writer, in English
-	Unknown   []string `json:"unknown"`    // examples the reader didn't know
-	Known     []string `json:"known"`      // harder words in the text the reader didn't mark
-	Notes     []string `json:"notes"`      // corrections and feedback from the reader, oldest first
+	Summary   string    `json:"summary"`    // for the reader, in Vietnamese
+	Level     string    `json:"level"`      // CEFR, e.g. B2
+	VocabSize int       `json:"vocab_size"` // estimated word families known
+	Weak      []string  `json:"weak"`       // in Vietnamese
+	Strong    []string  `json:"strong"`     // in Vietnamese
+	Guidance  string    `json:"guidance"`   // for the card writer, in English
+	Unknown   []string  `json:"unknown"`    // examples the reader didn't know
+	Known     []string  `json:"known"`      // harder words in the text the reader didn't mark
+	Notes     []string  `json:"notes"`      // corrections and feedback from the reader, oldest first
+	Made      time.Time `json:"made,omitempty"`
 }
 
 func profilePrompt(chapter string, marks []Mark, prev *Profile, note string) string {

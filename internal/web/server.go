@@ -1,6 +1,7 @@
 // Package web serves the book being read to a browser, so it can be read
-// with its original HTML, CSS and images. The server listens on loopback
-// only, on a random port, behind a random token in the URL.
+// with its original HTML, CSS and images. The server listens on loopback,
+// on a random port, behind a random token in the URL; when the reader asks
+// to read on a phone, it listens on the local network too (lan.go).
 package web
 
 import (
@@ -27,6 +28,8 @@ type Server struct {
 	token string
 	base  string // http://127.0.0.1:port/token/
 	srv   *http.Server
+	conf  string       // where the token and phone port are kept, "" for none
+	lan   net.Listener // the local network, once asked for
 
 	theme       Theme
 	readHeight  int
@@ -38,9 +41,10 @@ type Server struct {
 	onActive    func()                   // the reader did something on the page
 	pos         string                   // last position sent to browsers, "chapter,block"
 	vocab       string                   // Word Wise state as JSON (vocab.go)
-	onWW        func(on bool, level int)
+	onWW        func(on bool, level int, margin bool)
 	onKnown     func(spine int, text string)
 	onAdd       func(spine int, text string) (string, error)
+	onRemove    func(spine int, text string) bool
 	onVocabPage func()
 	clients     map[chan string]bool // open event streams
 }
@@ -121,15 +125,20 @@ func (s *Server) Open(book *epub.Book) (string, error) {
 	if s.srv != nil {
 		return s.base, nil
 	}
-	tok := make([]byte, 16)
-	if _, err := rand.Read(tok); err != nil {
-		return "", err
+	c := s.loadConf()
+	if c.Token == "" {
+		tok := make([]byte, 16)
+		if _, err := rand.Read(tok); err != nil {
+			return "", err
+		}
+		c.Token = hex.EncodeToString(tok)
+		s.saveConf(c)
 	}
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		return "", err
 	}
-	s.token = hex.EncodeToString(tok)
+	s.token = c.Token
 	s.base = fmt.Sprintf("http://%s/%s/", ln.Addr(), s.token)
 	s.srv = &http.Server{Handler: s}
 	go s.srv.Serve(ln)
@@ -160,6 +169,7 @@ func (s *Server) Close() {
 		s.srv.Close()
 		s.srv = nil
 	}
+	s.lan = nil // closed with the server
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -168,7 +178,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.mu.Unlock()
 	rest, ok := strings.CutPrefix(r.URL.Path, "/"+token+"/")
 	// endpoints that change state take POST
-	writes := rest == "bookmark" || rest == "goal" || rest == "active" || rest == "ww" || rest == "known" || rest == "add" || rest == "vocabpage"
+	writes := rest == "bookmark" || rest == "goal" || rest == "active" || rest == "ww" || rest == "known" || rest == "add" || rest == "remove" || rest == "vocabpage" || rest == "phone"
 	if !ok || token == "" || book == nil || (writes && r.Method != http.MethodPost) || (!writes && r.Method != http.MethodGet) {
 		http.NotFound(w, r)
 		return
@@ -179,6 +189,14 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case rest == "":
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Write(s.readerPage(book))
+	case rest == "phone":
+		url, _, err := s.Phone()
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusServiceUnavailable)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]string{"url": url, "svg": QRSVG(url)})
 	case rest == "events":
 		s.events(w, r)
 	case rest == "bookmark":
@@ -225,7 +243,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		fn := s.onWW
 		s.mu.Unlock()
 		if fn != nil {
-			fn(on == 1, level)
+			fn(on == 1, level, r.URL.Query().Get("m") == "1")
 		}
 		w.WriteHeader(http.StatusNoContent)
 	case rest == "vocabpage":
@@ -238,7 +256,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		fn()
 		w.WriteHeader(http.StatusNoContent)
-	case rest == "known" || rest == "add":
+	case rest == "known" || rest == "add" || rest == "remove":
 		var c int
 		text := strings.TrimSpace(r.URL.Query().Get("t"))
 		if _, err := fmt.Sscanf(r.URL.Query().Get("c"), "%d", &c); err != nil || text == "" || len(text) > 300 {
@@ -246,8 +264,19 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.mu.Lock()
-		known, add := s.onKnown, s.onAdd
+		known, add, remove := s.onKnown, s.onAdd, s.onRemove
 		s.mu.Unlock()
+		if rest == "remove" {
+			switch {
+			case remove == nil:
+				http.Error(w, "word wise is off", http.StatusConflict)
+			case !remove(c, text):
+				http.Error(w, "only items you added can be removed", http.StatusBadRequest)
+			default:
+				w.WriteHeader(http.StatusNoContent)
+			}
+			return
+		}
 		if rest == "known" {
 			if known != nil {
 				known(c, text)

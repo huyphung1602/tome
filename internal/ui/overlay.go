@@ -29,7 +29,8 @@ const (
 	overlayImage
 	overlayBookmarks
 	overlayGarden
-	overlayWord // Word Wise popup
+	overlayWord  // Word Wise popup
+	overlayPhone // the QR code to read on a phone
 )
 
 const (
@@ -48,8 +49,10 @@ const (
 	menuBookmarks
 	menuGarden
 	menuWordWise
+	menuMargin
 	menuVocab
 	menuWeb
+	menuPhone
 	menuBack
 	menuQuit
 )
@@ -79,6 +82,13 @@ func (m *Model) menuEntries() []menuEntry {
 			label = "word wise off"
 		}
 		items = append(items, menuEntry{label, "w", menuWordWise})
+		if m.wwOn {
+			label = "meanings in the margin"
+			if m.wwMargin {
+				label = "meanings in popups"
+			}
+			items = append(items, menuEntry{label, "M", menuMargin})
+		}
 		if m.vocabPage != nil {
 			items = append(items, menuEntry{"vocabulary", "", menuVocab})
 		}
@@ -88,6 +98,9 @@ func (m *Model) menuEntries() []menuEntry {
 	}
 	if m.webFn != nil {
 		items = append(items, menuEntry{"open in browser", "o", menuWeb})
+	}
+	if m.phoneFn != nil {
+		items = append(items, menuEntry{"read on phone", "", menuPhone})
 	}
 	if m.bookList {
 		items = append(items, menuEntry{"back to book list", "esc", menuBack}, menuEntry{"quit", "ctrl+c", menuQuit})
@@ -119,6 +132,7 @@ func (m *Model) helpRows() [][2]string {
 		{"ctrl+g", "reading garden: a tree for each day you read"},
 		{"w W", "word wise on / off, few, some or all words"},
 		{"e  a", "meaning of an underlined word, add a selected one"},
+		{"M", "word wise meanings in the margin / in popups"},
 		{"", ""},
 		{"t", "show / hide contents"},
 		{"tab", "focus contents (enter jumps, esc leaves)"},
@@ -356,6 +370,8 @@ func (m *Model) overlayKey(k string) tea.Cmd {
 		case "esc", "?", "q", "enter":
 			return m.closeOverlay()
 		}
+	case overlayPhone:
+		return m.closeOverlay() // any key
 	case overlayBookmarks:
 		m.bookmarksKey(k)
 	case overlayGarden:
@@ -400,10 +416,14 @@ func (m *Model) activateMenu(i int) tea.Cmd {
 		m.openGarden()
 	case menuWordWise:
 		return m.toggleWordWise()
+	case menuMargin:
+		return m.toggleMargin()
 	case menuVocab:
 		return m.openVocabPage(false)
 	case menuWeb:
 		return m.openWeb()
+	case menuPhone:
+		return m.openPhone()
 	case menuImages:
 		idx := m.firstVisibleImage()
 		if idx < 0 {
@@ -507,6 +527,8 @@ func (m *Model) drawOverlay(rows []string) {
 	switch m.overlay {
 	case overlayWord:
 		m.drawWord(rows)
+	case overlayPhone:
+		m.drawPhone(rows)
 	case overlayMenu:
 		items := m.menuEntries()
 		labelW, keyW := 0, 0
@@ -651,13 +673,24 @@ func (m *Model) overlayMouse(msg tea.MouseMsg) tea.Cmd {
 		return nil
 	}
 	if m.overlay == overlayWord {
-		// a click on another underlined word moves the popup there
+		// a click on another underlined word, or its note, moves the popup
+		// there; on the same one it closes it
+		open := m.wwPop.entry.Text
 		m.overlay, m.wwPop = overlayNone, nil
-		if y := msg.Y - m.textTop(); !m.hit.contains(msg.X, msg.Y) && m.inContent(msg.X, y) {
+		if m.hit.contains(msg.X, msg.Y) {
+			return nil
+		}
+		var spot *wwSpot
+		line := 0
+		y := msg.Y - m.textTop()
+		if n, ok := m.noteAt[y]; ok && m.noteW > 0 && msg.X >= m.noteX-1 {
+			spot, line = n.spot, n.line
+		} else if m.inContent(msg.X, y) {
 			p := m.contentPos(msg.X, y)
-			if spot := m.wwAt(p); spot != nil {
-				m.openWord(spot, p.line)
-			}
+			spot, line = m.wwAt(p), p.line
+		}
+		if spot != nil && spot.entry.Text != open {
+			m.openWord(spot, line)
 		}
 		return nil
 	}

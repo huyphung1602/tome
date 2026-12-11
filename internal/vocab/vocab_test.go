@@ -6,12 +6,15 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/huyphung1602/tome/internal/epub"
+	"github.com/huyphung1602/tome/internal/web"
 )
 
 const chapterHTML = `<html><body>
@@ -318,7 +321,38 @@ func TestAddAndRelevel(t *testing.T) {
 		!strings.Contains(p, "Lorraine’s [giving out to] him, he says,…") {
 		t.Errorf("relevel prompt:\n%s", p)
 	}
-	if QRText("http://192.168.1.2:1234/x/cards") == "" || !strings.Contains(qrSVG("x"), "<path") {
+	if web.QRText("http://192.168.1.2:1234/x/cards") == "" || !strings.Contains(web.QRSVG("x"), "<path") {
 		t.Error("no QR code")
+	}
+	// the revision writes the profile: let it finish before the folder goes
+	waitUntil(t, "the revision", func() bool { a.mu.Lock(); defer a.mu.Unlock(); return !a.analyzing })
+}
+
+func TestAskCommandAndModel(t *testing.T) {
+	// a stand-in for claude: prints its arguments and what came on stdin
+	bin := filepath.Join(t.TempDir(), "ai")
+	os.WriteFile(bin, []byte("#!/bin/sh\necho \"$@\"; cat\n"), 0o755)
+	run := func() string {
+		out, err := Claude(Model())(context.Background(), "SYS", "PROMPT")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	t.Setenv("TOME_AI", "")
+	t.Setenv("TOME_CLAUDE", bin) // the old name still works
+	t.Setenv("TOME_MODEL", "")
+	if got := run(); !strings.Contains(got, "--system-prompt SYS --model sonnet") || !strings.Contains(got, "PROMPT") {
+		t.Errorf("TOME_CLAUDE: %q", got)
+	}
+	t.Setenv("TOME_AI", bin)
+	t.Setenv("TOME_CLAUDE", "/nonexistent")
+	t.Setenv("TOME_MODEL", "opus")
+	if got := run(); !strings.Contains(got, "--model opus") {
+		t.Errorf("TOME_AI and TOME_MODEL: %q", got)
+	}
+	t.Setenv("TOME_AI", filepath.Join(t.TempDir(), "missing"))
+	if _, err := Claude("")(context.Background(), "s", "p"); err == nil || !strings.Contains(err.Error(), "TOME_AI") {
+		t.Errorf("missing command: %v", err)
 	}
 }

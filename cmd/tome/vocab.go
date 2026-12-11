@@ -22,7 +22,7 @@ import (
 // see the profile Claude made from it, and get every chapter's card.
 func vocabCmd(args []string) error {
 	fs := flag.NewFlagSet("vocab", flag.ContinueOnError)
-	model := fs.String("model", "sonnet", "Claude model for the cards")
+	model := fs.String("model", vocab.Model(), "model for the cards (TOME_MODEL sets the default)")
 	chapter := fs.Int("chapter", 0, "chapter to read and mark, counting from 1 (default: the first long one)")
 	noOpen := fs.Bool("no-open", false, "print the address instead of opening the browser")
 	fs.Usage = func() {
@@ -67,7 +67,7 @@ func vocabCmd(args []string) error {
 	}
 	fmt.Printf("tome vocab · %s\n  %s\n", book.Title, url)
 	if phone := app.Phone(); phone != "" {
-		fmt.Printf("\n  cards on a phone on this Wi-Fi:\n  %s\n\n%s\n", phone, vocab.QRText(phone))
+		fmt.Printf("\n  cards on a phone on this Wi-Fi:\n  %s\n\n%s\n", phone, web.QRText(phone))
 	}
 	fmt.Println("  ctrl+c to stop")
 	if !*noOpen {

@@ -109,7 +109,21 @@ The page gets the cards from the server, as it already gets bookmarks and the ga
 - **End of the book:** near the end, a one-time hint points to the vocabulary page to update the level.
 - **Defaults:** Word Wise turns on by itself for a book that has cards, until the reader turns it off with `w`. Books with cards show `Aa` in the book list.
 
-Still out of scope: glosses written into the text.
+- **Making cards again:** a profile and each card carry the time they were made, so after a relevel the chapter table marks cards made with the old profile. The table offers to make the unread chapters again (those after the last chapter with a tick or an added item), the whole book, or one chapter. Added items and ticks stay.
+- **Removing an added item:** `d` in the terminal popup, "remove" in the browser popup and "xoá" on the phone cards take an item the reader added off its card, with its tick, so a mistake no longer counts when relevelling. Claude's items can only be ticked known.
+
+- **Margin notes:** `M` (or the menu, or the browser's "margin" button) shows each item's English, in red, and its meaning, muted, in a column beside the text, by the line the item starts on. Notes that would overlap form a group centered on their lines, so a crowded paragraph's notes also use the room above it (the terminal and the browser share the algorithm, `placeNotes`). A note still more than five lines from its line stays out, and its word keeps the popup; on Normal People none do, and half the notes sit within an eighth of a line of their word. The column takes 24 to 42 terminal columns, or 17rem in the browser; when the window can't fit it beside a column of at least 50, Word Wise falls back to popups and says so. The choice is saved with the other Word Wise prefs and shared with the browser view.
+
+- **Reading on a phone:** menu → read on phone, or the phone icon in the browser view, serves the browser view to the local network too, behind the same token, on a port kept in `<state>/web.json` with the token, and shows a QR code. Under 700px wide the page fills the screen: a bar of icons, a scrolling page with left-aligned text, sheets from the bottom for the meaning, bookmarks and settings, a drawer for the contents, a text size control, and a bar at the bottom to add a long-pressed selection, clear of the system's copy menu. The margin notes stay off there.
+
+## Round 3: review and backup (done)
+
+- **Review:** a page of its own on the vocabulary server (`/review`, Vietnamese like the rest of it), opened from the vocabulary page, its QR code, or "Ôn tập" on the phone cards. The reader picks chapters (preset to those up to the last one with a tick or an added item); every card item of them not ticked known, each text once, is a question, the ones missed before first and the rest shuffled. A question is the item in its sentence and four meanings: its own and three from the same book, of the same kind of item and about as long, so the length doesn't give it away. No Claude.
+- **Answers:** a right one moves on by itself, a wrong one or "I don't know" shows the meaning and its note and waits. Two right answers in a row, across reviews, tick the item known. The review lives in `review.json` in the book's folder, with every item's record and the scores, so a review left halfway goes on later, on the computer or the phone; options come from a seed kept with it, so a question looks the same when asked again. An answer names its question, so two devices can't answer one twice.
+- **Results:** the score, the score by the card's difficulty with a line on what it says about the cards, the misses in their sentences, and three actions: review the misses again, update the level (the relevel prompt now also lists up to 150 items still missed in reviews), done.
+- **Backup:** "Export" on the vocabulary page downloads one JSON file (`"tome": "vocab"`, version 1) with the profile, the book's cards, ticks and reviews. "Import" takes such a file for the same book (by title), saves what was there as `before-import.json`, and replaces it.
+
+Still out of scope: glosses written into the text. Later: reading a web article in tome's browser view, with cards made from the same profile.
 
 ## Testing
 

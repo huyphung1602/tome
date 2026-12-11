@@ -5,7 +5,7 @@ package web
 // tells tome when the reader ticks or adds one.
 
 // SetVocab sends open pages the Word Wise state:
-// {"on":bool,"level":n,"chapters":{"spine":[{text,meaning,note,page,level,added,known}]}}.
+// {"on":bool,"level":n,"margin":bool,"chapters":{"spine":[{text,meaning,note,page,level,added,known}]}}.
 func (s *Server) SetVocab(json string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -16,9 +16,13 @@ func (s *Server) SetVocab(json string) {
 	s.broadcast("vocab", json)
 }
 
-// SetOnWordWise is called when the page turns Word Wise on or off or
-// changes its level.
-func (s *Server) SetOnWordWise(fn func(on bool, level int)) { s.mu.Lock(); s.onWW = fn; s.mu.Unlock() }
+// SetOnWordWise is called when the page turns Word Wise on or off, or
+// changes its level or where the meanings show.
+func (s *Server) SetOnWordWise(fn func(on bool, level int, margin bool)) {
+	s.mu.Lock()
+	s.onWW = fn
+	s.mu.Unlock()
+}
 
 // SetOnKnown is called when the reader ticks an item on the page.
 func (s *Server) SetOnKnown(fn func(spine int, text string)) {
@@ -32,6 +36,14 @@ func (s *Server) SetOnKnown(fn func(spine int, text string)) {
 func (s *Server) SetOnAdd(fn func(spine int, text string) (string, error)) {
 	s.mu.Lock()
 	s.onAdd = fn
+	s.mu.Unlock()
+}
+
+// SetOnRemove is called when the reader removes an item they added; it
+// reports whether there was one.
+func (s *Server) SetOnRemove(fn func(spine int, text string) bool) {
+	s.mu.Lock()
+	s.onRemove = fn
 	s.mu.Unlock()
 }
 

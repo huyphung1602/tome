@@ -102,8 +102,13 @@ td { padding: 9px 8px; border-top: 1px solid var(--rule); vertical-align: top; }
 td.n { width: 34px; color: var(--muted); }
 td.pages, td.st { white-space: nowrap; color: var(--muted); font-size: 14px; }
 td.st { text-align: right; }
-td.more { width: 1%; text-align: right; }
-button.small { padding: 3px 10px; font-size: 13px; }
+td.more { width: 1%; text-align: right; white-space: nowrap; }
+td.more button + button { margin-left: 6px; }
+button.small { padding: 3px 10px; font-size: 13px; white-space: nowrap; }
+.old { color: var(--accent); }
+.redo { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 14px; }
+.redo p { flex: 1 1 100%; margin: 0; max-width: 46em; }
+.linkish { background: none; border: 0; padding: 0; color: var(--muted); text-decoration: underline; cursor: pointer; font: inherit; font-size: 14px; }
 .relevel { border-top: 1px solid var(--rule); margin-top: 22px; padding-top: 18px; }
 .relevel p { margin: 0 0 12px; max-width: 46em; }
 .w.h-add { background: var(--hl-unknown); }
@@ -221,9 +226,10 @@ function cards() {
   const failed = chs.some(c => c.status === "failed");
   const rows = chs.map((c, i) => {
     const pages = c.first ? `tr. ${c.first}–${c.last}` : "";
-    const st = { done: `<span class="ok">✓ ${c.count} mục</span>`, working: `<span class="spin"></span> đang làm`,
+    const st = { done: `<span class="ok">✓ ${c.count} mục</span>${c.stale ? ` <span class="old" title="Thẻ làm theo trình độ trước lần đánh giá lại gần nhất">· trình độ cũ</span>` : ""}`,
+      working: `<span class="spin"></span> đang làm`,
       failed: `<span class="err" title="${esc(c.err)}">lỗi</span>`, waiting: busy ? "chờ" : "chưa làm" }[c.status];
-    const more = c.status === "done" ? `<button class="small" onclick="addView(${i})">Bổ sung</button>` : "";
+    const more = c.status === "done" ? `<button class="small" onclick="addView(${i})">Bổ sung</button><button class="small" onclick="redo(${i}, ${i})">Làm lại</button>` : "";
     return `<tr><td class="n">${i + 1}</td><td>${esc(c.title)}</td><td class="pages">${pages}</td><td class="st">${st}</td><td class="more">${more}</td></tr>`;
   }).join("");
   return `<div class="panel">
@@ -246,15 +252,60 @@ function cards() {
         <p><b>Không cần mạng:</b> <a href="#" onclick="paper('print?mode=phone'); return false">làm PDF khổ điện thoại</a>, lưu PDF rồi gửi sang điện thoại (AirDrop, Zalo…). iPhone mở PDF bình thường, còn file HTML thì iPhone chỉ xem trước nên không bấm được.</p>
       </div>
     </div>` : ""}
-    <div class="panel"><table>${rows}</table></div>
+    ${done ? `<div class="panel phone">
+      ${state.phone ? `<img src="qr.svg?p=review" alt="Mã QR mở bài ôn trên điện thoại">` : ""}
+      <div>
+        <h2>Ôn tập</h2>
+        <p>Đọc xong vài chương thì ôn lại: mỗi mục trên thẻ là một câu trắc nghiệm, đọc lại câu gốc rồi chọn nghĩa đúng. Không tốn lượt AI. Đúng 2 lần ở hai lượt ôn thì mục đó được đánh dấu đã biết, còn các mục sai được dùng khi đánh giá lại trình độ.</p>
+        <div class="row"><button class="primary" onclick="window.open('review')">Mở bài ôn</button>
+          ${state.phone ? `<span class="muted">hoặc quét mã để ôn trên điện thoại</span>` : ""}</div>
+      </div>
+    </div>` : ""}
+    <div class="panel">${redoBar(busy)}<table>${rows}</table></div>
     <div class="panel"><h2>Trình độ của bạn</h2>${profileHTML(state.profile)}
       <div class="relevel">
-        <p><b>Đánh giá lại trình độ</b> khi đọc xong cuốn này. Claude dựa vào ${state.known} mục bạn đã biết và ${state.added} chỗ bạn phải thêm vào thẻ để chỉnh hồ sơ. Thẻ cuốn này giữ nguyên, hồ sơ mới dùng cho các cuốn sau.</p>
+        <p><b>Đánh giá lại trình độ</b> sau khi đọc được vài chương. Claude dựa vào ${state.known} mục bạn đã biết, ${state.added} chỗ bạn phải thêm vào thẻ${state.missed ? ` và ${state.missed} mục còn sai khi ôn tập` : ""} để chỉnh hồ sơ. Xong thì làm lại thẻ các chương chưa đọc ở bảng trên.</p>
         <div class="row">
-          <button onclick="relevel()" ${state.known + state.added ? "" : "disabled"}>Đánh giá lại trình độ</button>
-          <button onclick="recal()">Đánh dấu lại từ đầu</button>
+          <button onclick="relevel()" ${state.known + state.added + state.missed ? "" : "disabled"}>Đánh giá lại trình độ</button>
+          <span style="flex:1"></span>
+          <button class="linkish" onclick="if (confirm('Đọc và đánh dấu lại chương đầu? Hồ sơ cũ được sửa theo những chỗ đánh dấu mới.')) recal()">Đánh dấu lại từ đầu</button>
         </div>
-      </div></div>`;
+      </div></div>
+    <div class="panel"><h2>Sao lưu</h2>
+      <p class="muted" style="margin:0 0 12px;max-width:46em">Mọi thứ nằm trên máy này, trong thư mục của tome. Xuất ra một file gồm hồ sơ trình độ, thẻ của sách này, các mục đã biết và kết quả ôn tập, để giữ lại hoặc mang sang máy khác rồi nhập vào tome.</p>
+      <div class="row"><button onclick="location.href='api/export'">Xuất file</button>
+        <button onclick="$('#importFile').click()">Nhập file</button>
+        <input type="file" id="importFile" accept=".json,application/json" hidden onchange="importFile(this)">
+        <span id="importMsg" class="muted"></span></div>
+    </div>`;
+}
+// unread is the chapters after the last one the reader ticked or added
+// to, which have a card to make again
+function unread() {
+  const chs = state.chapters;
+  let last = -1;
+  chs.forEach((c, i) => { if (c.touched) last = i; });
+  const from = last + 1, done = chs.slice(from).filter(c => c.status === "done").length;
+  return { from, done };
+}
+function redoBar(busy) {
+  const chs = state.chapters, u = unread();
+  const all = chs.filter(c => c.status === "done").length;
+  const stale = chs.filter(c => c.stale).length;
+  if (!all) return "";
+  const why = stale
+    ? `<p><b>${stale} chương có thẻ làm theo trình độ cũ.</b> Làm lại để thẻ khớp với trình độ vừa đánh giá. Mục bạn thêm và dấu "biết rồi" được giữ.</p>`
+    : `<p class="muted">Làm lại thẻ theo trình độ hiện tại. Mục bạn thêm và dấu "biết rồi" được giữ.</p>`;
+  const rest = u.done ? `<button class="${stale ? "primary" : ""}" onclick="redo(${u.from}, -1)" ${busy ? "disabled" : ""}>Làm lại các chương chưa đọc (${u.from + 1}–${chs.length})</button>` : "";
+  return `<div class="redo">${why}${rest}<button onclick="redo(0, -1)" ${busy ? "disabled" : ""}>Làm lại cả cuốn</button></div>`;
+}
+function redo(from, to) {
+  const chs = state.chapters.slice(from, to < 0 ? undefined : to + 1);
+  const n = chs.filter(c => c.status === "done").length;
+  if (!n) return;
+  const what = n === 1 ? `thẻ chương ${from + 1}` : `thẻ ${n} chương`;
+  if (!confirm(`Làm lại ${what} theo trình độ hiện tại? Mỗi chương tốn một lượt Claude, khoảng một hai phút. Mục bạn thêm và dấu "biết rồi" được giữ.`)) return;
+  post("api/generate", { from, to, redo: true }); view = "";
 }
 // paper opens a page to print, after offering to card the chapters that
 // have no card yet (Word Wise only makes them as you read)
@@ -265,8 +316,17 @@ function paper(path) {
   }
   window.open(path);
 }
+async function importFile(input) {
+  const f = input.files[0]; input.value = "";
+  if (!f) return;
+  if (!confirm(`Nhập “${f.name}”? Thẻ, các mục đã biết và kết quả ôn tập của sách này sẽ được thay bằng nội dung trong file, hồ sơ trình độ cũng vậy nếu file có. Dữ liệu hiện tại được lưu lại thành before-import.json trong thư mục của sách.`)) return;
+  const r = await fetch("api/import", { method: "POST", body: await f.text() });
+  const msg = r.ok ? "Đã nhập xong." : await r.text();
+  view = ""; await tick();
+  const el = $("#importMsg"); if (el) { el.textContent = msg; el.className = r.ok ? "ok" : "err"; }
+}
 function relevel() {
-  if (!confirm(`Đánh giá lại trình độ từ ${state.known} mục đã biết và ${state.added} chỗ đã thêm?`)) return;
+  if (!confirm(`Đánh giá lại trình độ từ ${state.known} mục đã biết, ${state.added} chỗ đã thêm${state.missed ? ` và ${state.missed} mục còn sai khi ôn` : ""}?`)) return;
   post("api/relevel"); view = "";
 }
 

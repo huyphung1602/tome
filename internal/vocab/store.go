@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"time"
 )
 
 // Files live under <state>/vocab: the reader's profile and calibration
@@ -35,12 +36,13 @@ type Deck struct {
 }
 
 type DeckPart struct {
-	Index   int     `json:"index"` // spine index
-	Title   string  `json:"title"`
-	First   int     `json:"first,omitempty"` // print pages
-	Last    int     `json:"last,omitempty"`
-	Entries []Entry `json:"entries"`
-	Done    bool    `json:"done"`
+	Index   int       `json:"index"` // spine index
+	Title   string    `json:"title"`
+	First   int       `json:"first,omitempty"` // print pages
+	Last    int       `json:"last,omitempty"`
+	Entries []Entry   `json:"entries"`
+	Done    bool      `json:"done"`
+	Made    time.Time `json:"made,omitempty"` // when Claude made the card, to tell one from an older profile
 }
 
 func readJSON(path string, v any) bool {

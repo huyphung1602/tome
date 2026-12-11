@@ -5,12 +5,14 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/huyphung1602/tome/internal/epub"
 	"github.com/huyphung1602/tome/internal/web"
@@ -24,6 +26,9 @@ var cardsPage string
 
 //go:embed print.html
 var printPage string
+
+//go:embed review.html
+var reviewPage string
 
 // App runs `tome vocab` for one book: the calibration page, the profile,
 // and the cards, served on localhost behind a random token.
@@ -95,11 +100,11 @@ func (a *App) Calibrate() {
 }
 
 // generate cards the chapters from position from to position to (the
-// end if 0); redo makes them again even if they are done.
+// end if negative); redo makes them again even if they are done.
 func (a *App) generate(from, to int, redo bool) {
 	a.mu.Lock()
 	a.err = ""
-	if to <= 0 || to >= len(a.chapters) {
+	if to < 0 || to >= len(a.chapters) {
 		to = len(a.chapters) - 1
 	}
 	var todo []int
@@ -125,7 +130,11 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte(strings.Replace(string(a.render(cardsPage)), "/*LIVE*/false", "true", 1)))
 	case p == "/qr.svg" && !post:
 		w.Header().Set("Content-Type", "image/svg+xml")
-		fmt.Fprint(w, qrSVG(a.Phone()))
+		url := a.Phone()
+		if r.URL.Query().Get("p") == "review" { // the review, not the cards
+			url = strings.TrimSuffix(url, "cards") + "review"
+		}
+		fmt.Fprint(w, web.QRSVG(url))
 	case p == "/api/fb" && !post:
 		a.mu.Lock()
 		data, _ := json.Marshal(a.fb)
@@ -156,6 +165,14 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(res)
+	case p == "/api/remove" && post:
+		var req struct {
+			Chapter int    `json:"chapter"`
+			Text    string `json:"text"`
+		}
+		if body(w, r, &req) && !a.Remove(req.Chapter, req.Text) {
+			http.Error(w, "only items you added can be removed", http.StatusBadRequest)
+		}
 	case p == "/api/relevel" && post:
 		if !a.Relevel() {
 			http.Error(w, "nothing to go on", http.StatusBadRequest)
@@ -194,13 +211,68 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case p == "/api/generate" && post:
 		var req struct {
 			From int  `json:"from"`
-			To   int  `json:"to"` // last chapter position, 0 for the end
+			To   *int `json:"to"` // last chapter position, the end if left out
 			Redo bool `json:"redo"`
 		}
 		if !body(w, r, &req) {
 			return
 		}
-		a.generate(req.From, req.To, req.Redo)
+		to := -1
+		if req.To != nil {
+			to = *req.To
+		}
+		a.generate(req.From, to, req.Redo)
+	case p == "/review" && !post:
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		fmt.Fprint(w, strings.Replace(reviewPage, "/*FONTS*/", web.FontFaces(""), 1))
+	case p == "/api/review" && !post:
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(a.ReviewState())
+	case p == "/api/review/start" && post:
+		var req struct {
+			Chapters []int `json:"chapters"`
+			Retry    bool  `json:"retry"`
+		}
+		if !body(w, r, &req) {
+			return
+		}
+		if err := a.StartReview(req.Chapters, req.Retry); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+		}
+	case p == "/api/review/answer" && post:
+		var req struct {
+			At     int `json:"at"` // the question's position, 0-based
+			Choice int `json:"choice"`
+		}
+		if !body(w, r, &req) {
+			return
+		}
+		v, err := a.AnswerReview(req.At, req.Choice)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(v)
+	case p == "/api/review/end" && post:
+		a.EndReview()
+	case p == "/api/export" && !post:
+		data, err := a.Export()
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", exportName(a.book.Title)))
+		w.Write(data)
+	case p == "/api/import" && post:
+		data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 64<<20))
+		if err == nil {
+			err = a.Import(data)
+		}
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+		}
 	case p == "/api/reveal" && post:
 		reveal(filepath.Join(a.bookDir, "cards.html"))
 	default:
@@ -217,12 +289,14 @@ func body(w http.ResponseWriter, r *http.Request, v any) bool {
 }
 
 type chapterState struct {
-	Title  string `json:"title"`
-	First  int    `json:"first,omitempty"`
-	Last   int    `json:"last,omitempty"`
-	Status string `json:"status"` // waiting, working, done, failed
-	Count  int    `json:"count"`
-	Err    string `json:"err,omitempty"`
+	Title   string `json:"title"`
+	First   int    `json:"first,omitempty"`
+	Last    int    `json:"last,omitempty"`
+	Status  string `json:"status"` // waiting, working, done, failed
+	Count   int    `json:"count"`
+	Err     string `json:"err,omitempty"`
+	Stale   bool   `json:"stale,omitempty"`   // made with an older profile
+	Touched bool   `json:"touched,omitempty"` // the reader ticked or added something: read
 }
 
 func (a *App) writeState(w http.ResponseWriter) {
@@ -239,15 +313,21 @@ func (a *App) writeState(w http.ResponseWriter) {
 		Err      string         `json:"err,omitempty"`
 		Folder   string         `json:"folder"`
 		Phone    string         `json:"phone"`
-		Known    int            `json:"known"` // card items ticked as known in this book
-		Added    int            `json:"added"` // items the reader added
+		Known    int            `json:"known"`  // card items ticked as known in this book
+		Added    int            `json:"added"`  // items the reader added
+		Missed   int            `json:"missed"` // items still wrong in reviews
 	}{Title: a.book.Title, Author: a.book.Author, Profile: a.profile, Marks: a.cal,
 		Chapter: a.chapters[a.calib].Title, Err: a.err, Folder: a.bookDir, Phone: a.phone}
 	known, added := a.evidenceLocked()
-	st.Known, st.Added = len(known), len(added)
+	st.Known, st.Added, st.Missed = len(known), len(added), len(a.missedLocked())
 	done, busy := 0, false
 	for i, p := range a.deck.Chapters {
 		cs := chapterState{Title: p.Title, First: p.First, Last: p.Last, Count: len(p.Entries), Status: "waiting"}
+		cs.Stale = p.Done && a.profile != nil && a.profile.Made.After(p.Made)
+		cs.Touched = len(a.fb.Known[strconv.Itoa(i)]) > 0
+		for _, e := range p.Entries {
+			cs.Touched = cs.Touched || e.Added
+		}
 		switch {
 		case a.working[i]:
 			cs.Status, busy = "working", true
@@ -314,6 +394,7 @@ func (a *App) analyze(note string) {
 			a.Log("%s", a.err)
 			return
 		}
+		p.Made = time.Now()
 		a.profile, a.recal = &p, false
 		writeJSON(filepath.Join(a.dir, "profile.json"), p)
 		a.Log("profile: %s, about %d words", p.Level, p.VocabSize)

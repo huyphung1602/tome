@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Ôn từ vựng</title>
+<style>
+/*FONTS*/
+:root {
+  --bg: #f4efe4; --paper: #fbf8f1; --ink: #2a2620; --muted: #857c6d; --rule: #e2d9c6;
+  --accent: #b3541e; --ok: #3d7a4f; --okbg: #e3f0e4; --no: #b8392b; --nobg: #f7e1dc; --mark: #ffd96a;
+  --shadow: 0 10px 30px rgba(60, 40, 10, .12);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #17150f; --paper: #1f1c16; --ink: #e8e1d2; --muted: #9b9282; --rule: #342f26;
+    --accent: #f08a4b; --ok: #7cc490; --okbg: #1f3324; --no: #f0806e; --nobg: #3a1f1a; --mark: #7a5d0c;
+    --shadow: 0 10px 30px rgba(0, 0, 0, .5);
+  }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 400 16px/1.55 "Be Vietnam Pro", system-ui, sans-serif; }
+button { font: inherit; color: inherit; cursor: pointer; border-radius: 10px; border: 1px solid var(--rule); background: var(--paper); padding: 10px 16px; font-weight: 500; -webkit-tap-highlight-color: transparent; }
+button:disabled { opacity: .45; cursor: default; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.linkish { background: none; border: 0; padding: 6px 0; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; font-weight: 400; }
+a { color: var(--accent); }
+header { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 12px; padding: calc(env(safe-area-inset-top) + 10px) 18px 10px; background: var(--paper); border-bottom: 1px solid var(--rule); }
+header .book { flex: 1; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+header a { font-size: 14px; white-space: nowrap; }
+#bar { position: absolute; left: 0; bottom: -1px; height: 3px; background: var(--accent); transition: width .3s; }
+main { max-width: 640px; margin: 0 auto; padding: 22px 18px calc(env(safe-area-inset-bottom) + 110px); }
+h1 { font: 600 26px/1.25 Literata, Georgia, serif; margin: 6px 0 8px; }
+h2 { font-size: 13px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 26px 0 10px; font-weight: 600; }
+.muted { color: var(--muted); }
+.err { color: var(--no); }
+
+/* picking chapters */
+.quick { display: flex; gap: 8px; flex-wrap: wrap; margin: 16px 0 6px; }
+.quick button { padding: 6px 12px; font-size: 14px; border-radius: 99px; }
+.ch { display: flex; align-items: center; gap: 12px; padding: 12px 4px; border-top: 1px solid var(--rule); cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.ch input { width: 20px; height: 20px; accent-color: var(--accent); flex: none; margin: 0; }
+.ch .t { flex: 1; min-width: 0; }
+.ch .n { color: var(--muted); font-size: 14px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ch.off { opacity: .45; cursor: default; }
+.go { position: fixed; left: 0; right: 0; bottom: 0; z-index: 4; padding: 12px 18px calc(env(safe-area-inset-bottom) + 12px); background: linear-gradient(transparent, var(--bg) 30%); }
+.go button { display: block; width: 100%; max-width: 604px; margin: 0 auto; padding: 14px; font-size: 17px; font-weight: 600; box-shadow: var(--shadow); }
+
+/* a question */
+.where { display: flex; justify-content: space-between; gap: 12px; font-size: 14px; color: var(--muted); }
+.where span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sent { font: 400 21px/1.65 Literata, Georgia, serif; margin: 18px 0 22px; padding: 20px 22px; background: var(--paper); border: 1px solid var(--rule); border-radius: 12px; }
+.sent b { font-weight: 600; background: linear-gradient(transparent 62%, var(--mark) 62%); padding: 0 1px; }
+.ask { font-size: 14px; color: var(--muted); margin: 0 0 10px; }
+.opts { display: grid; gap: 10px; }
+.opt { display: flex; gap: 12px; align-items: baseline; text-align: left; width: 100%; padding: 14px 16px; font-size: 17px; font-weight: 400; line-height: 1.4; }
+.opt kbd { font: 12px/1 ui-monospace, Menlo, monospace; color: var(--muted); border: 1px solid var(--rule); border-bottom-width: 2px; border-radius: 4px; padding: 3px 6px; flex: none; }
+@media (hover: hover) { .opt:hover:not(:disabled) { border-color: var(--muted); } }
+.opt.right { background: var(--okbg); border-color: var(--ok); opacity: 1; }
+.opt.wrong { background: var(--nobg); border-color: var(--no); opacity: 1; }
+.opt:disabled { cursor: default; }
+.opts.answered .opt:not(.right):not(.wrong) { opacity: .5; }
+.skip { display: block; margin: 14px auto 0; }
+.verdict { margin-top: 18px; padding: 14px 16px; border-radius: 12px; border: 1px solid var(--rule); background: var(--paper); }
+.verdict .v { font-weight: 600; }
+.verdict .v.ok { color: var(--ok); } .verdict .v.no { color: var(--no); }
+.verdict .m { margin: 4px 0 0; }
+.verdict .note { margin: 4px 0 0; color: var(--muted); font-style: italic; }
+.verdict .star { margin: 6px 0 0; color: var(--ok); font-size: 14px; }
+.next { display: block; width: 100%; margin-top: 14px; padding: 14px; font-size: 17px; font-weight: 600; }
+.foot { display: flex; justify-content: space-between; margin-top: 30px; font-size: 14px; }
+
+/* results */
+.score { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; margin: 10px 0 4px; }
+.score b { font: 600 54px/1 Literata, Georgia, serif; }
+.score span { color: var(--muted); }
+.lv { display: grid; grid-template-columns: 9.5em 1fr 4.5em; gap: 10px; align-items: center; font-size: 14px; margin: 8px 0; }
+.lv .track { height: 8px; border-radius: 99px; background: var(--rule); overflow: hidden; }
+.lv .track i { display: block; height: 100%; background: var(--ok); }
+.lv .pc { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+.miss { padding: 12px 0; border-top: 1px solid var(--rule); }
+.miss .t { font: 600 18px Literata, Georgia, serif; }
+.miss .t small { font: 400 12px "Be Vietnam Pro", sans-serif; color: var(--muted); margin-left: 6px; }
+.miss .c { font: italic 14px/1.45 Literata, Georgia, serif; color: var(--muted); margin-top: 2px; }
+.miss .c b { font-style: normal; color: var(--ink); }
+.acts { display: grid; gap: 10px; margin-top: 22px; }
+.acts button { padding: 13px; font-size: 16px; }
+.msg { margin-top: 12px; font-size: 14px; }
+@media (hover: none) { .keys, .opt kbd { display: none; } }
+@media (max-width: 480px) { .sent { font-size: 19px; padding: 16px 16px; } h1 { font-size: 23px; } .lv { grid-template-columns: 7.5em 1fr 4em; } }
+</style>
+</head>
+<body>
+<header><div class="book" id="book">Ôn từ vựng</div><a href="cards">Thẻ từ vựng</a><div id="bar"></div></header>
+<main id="main"></main>
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const post = (url, body) => fetch(url, { method: "POST", body: JSON.stringify(body || {}) });
+const LEVELS = { 3: "Từ khó", 2: "Từ vừa", 1: "Từ ranh giới" };
+let st = null, picked = null, answered = null, timer = 0;
+
+async function load() {
+  try { st = await (await fetch("api/review")).json(); }
+  catch { $("#main").innerHTML = `<p class="err">Không kết nối được tome. tome cần đang chạy trên máy tính.</p>`; return; }
+  $("#book").textContent = st.title;
+  answered = null; clearTimeout(timer);
+  if (st.question) question(); else if (st.results) results(); else picker();
+}
+
+/* ---------- which chapters ---------- */
+// read: up to the last chapter the reader ticked known or added to
+function readUpTo() { let last = -1; st.chapters.forEach((c, i) => { if (c.touched) last = i; }); return last; }
+function picker() {
+  $("#bar").style.width = 0;
+  const can = st.chapters.filter(c => c.count > 0);
+  if (!picked) { const r = readUpTo(); picked = new Set(can.filter(c => c.pos <= r).map(c => c.pos)); }
+  const rows = st.chapters.map(c => {
+    const off = !c.count;
+    const n = !c.done ? "chưa có thẻ" : off ? "đã thuộc hết" : `${c.count} mục`;
+    return `<label class="ch${off ? " off" : ""}"><input type="checkbox" data-p="${c.pos}" ${picked.has(c.pos) ? "checked" : ""} ${off ? "disabled" : ""}>
+      <span class="t">${esc(c.title)}</span><span class="n">${n}</span></label>`;
+  }).join("");
+  const last = st.last ? `<p class="muted">Lần trước: đúng ${st.last.right}/${st.last.total} · ${new Date(st.last.date).toLocaleDateString("vi-VN")}</p>` : "";
+  $("#main").innerHTML = `<h1>Ôn lại từ đã đọc</h1>
+    <p class="muted">Chọn chương đã đọc. Mỗi mục trên thẻ là một câu hỏi: đọc lại câu gốc, chọn nghĩa đúng. Trả lời đúng ${2} lần ở hai lượt ôn thì mục đó được đánh dấu đã biết.</p>
+    ${last}
+    <div class="quick">
+      ${readUpTo() >= 0 ? `<button data-q="read">Các chương đã đọc</button>` : ""}
+      <button data-q="all">Tất cả</button><button data-q="none">Bỏ chọn</button>
+    </div>
+    <div id="chs">${rows || `<p class="muted">Sách chưa có thẻ nào.</p>`}</div>
+    <p class="err" id="err"></p>
+    <div class="go"><button class="primary" id="start"></button></div>`;
+  count();
+  $("#chs").addEventListener("change", e => { const p = +e.target.dataset.p; e.target.checked ? picked.add(p) : picked.delete(p); count(); });
+  $(".quick").addEventListener("click", e => {
+    const q = e.target.dataset.q; if (!q) return;
+    const r = readUpTo();
+    picked = new Set(q === "none" ? [] : can.filter(c => q === "all" || c.pos <= r).map(c => c.pos));
+    for (const i of document.querySelectorAll("#chs input")) i.checked = picked.has(+i.dataset.p);
+    count();
+  });
+  $("#start").addEventListener("click", () => start({ chapters: [...picked].sort((a, b) => a - b) }));
+}
+function count() {
+  const n = new Set(st.chapters.filter(c => picked.has(c.pos)).flatMap(c => c.keys || [])).size; // each item once
+  $("#start").textContent = n ? `Bắt đầu ôn · ${n} mục` : "Chọn ít nhất một chương";
+  $("#start").disabled = !n;
+}
+async function start(body) {
+  const r = await post("api/review/start", body);
+  if (!r.ok) { const m = await r.text(); if ($("#err")) $("#err").textContent = m; else alert(m); return; }
+  scrollTo(0, 0); load();
+}
+
+/* ---------- a question ---------- */
+function question() {
+  const q = st.question;
+  $("#bar").style.width = (100 * (q.n - 1) / q.total) + "%";
+  $("#main").innerHTML = `<div class="where"><span>${esc(q.chapter)}</span><span>${q.n} / ${q.total}</span></div>
+    <div class="sent">${esc(q.before)}<b>${esc(q.text)}</b>${esc(q.after)}</div>
+    <p class="ask">“${esc(q.text)}” ở đây nghĩa là gì?</p>
+    <div class="opts">${q.options.map((o, i) => `<button class="opt" data-i="${i}"><kbd>${i + 1}</kbd><span>${esc(o)}</span></button>`).join("")}</div>
+    <button class="linkish skip" data-i="-1">Không biết <span class="muted keys">(phím 0)</span></button>
+    <div id="after"></div>
+    <div class="foot"><span class="muted keys">Phím 1–${q.options.length} để chọn</span><span></span><button class="linkish" id="quit">Bỏ bài ôn này</button></div>`;
+  $("#quit").addEventListener("click", () => { if (confirm("Bỏ bài ôn này? Những câu đã trả lời vẫn được tính.")) post("api/review/end").then(load); });
+}
+$("#main").addEventListener("click", e => { if (st && st.question) onPick(e); });
+function onPick(e) {
+  const b = e.target.closest("[data-i]"); if (!b || answered) return;
+  answer(+b.dataset.i);
+}
+async function answer(choice) {
+  if (answered) return;
+  answered = "…";
+  const q = st.question;
+  const r = await post("api/review/answer", { at: q.n - 1, choice });
+  if (!r.ok) { answered = null; alert(await r.text()); load(); return; }
+  const v = answered = await r.json();
+  const opts = document.querySelectorAll(".opt");
+  $(".opts").classList.add("answered");
+  opts.forEach(o => o.disabled = true);
+  $(".skip").disabled = true;
+  opts[v.right].classList.add("right");
+  if (!v.ok && choice >= 0) opts[choice].classList.add("wrong");
+  $("#bar").style.width = (100 * q.n / q.total) + "%";
+  $("#after").innerHTML = `<div class="verdict">
+      <div class="v ${v.ok ? "ok" : "no"}">${v.ok ? "Đúng rồi" : choice < 0 ? "Nghĩa đúng là" : "Chưa đúng, nghĩa đúng là"}</div>
+      ${v.ok ? "" : `<p class="m">${esc(v.meaning)}</p>`}
+      ${v.note ? `<p class="note">${esc(v.note)}</p>` : ""}
+      ${v.mastered ? `<p class="star">✓ Đúng ${2} lần liên tiếp: đã đánh dấu “biết rồi”, Word Wise sẽ không gạch chân nữa.</p>` : ""}
+    </div>
+    <button class="next primary" id="next">${q.n < q.total ? "Câu tiếp" : "Xem kết quả"} <span class="keys" style="opacity:.7;font-weight:400">↵</span></button>`;
+  $("#next").addEventListener("click", load);
+  if (v.ok && !v.note && !v.mastered) timer = setTimeout(load, 900);
+  else $("#after").scrollIntoView({ block: "nearest", behavior: "smooth" });
+}
+
+/* ---------- results ---------- */
+function results() {
+  const r = st.results;
+  $("#bar").style.width = "100%";
+  const pct = r.total ? Math.round(100 * r.right / r.total) : 0;
+  const levels = [3, 2, 1].filter(l => r.levels[l]).map(l => {
+    const [ok, n] = r.levels[l], p = Math.round(100 * ok / n);
+    return `<div class="lv"><span>${LEVELS[l]}</span><span class="track"><i style="width:${p}%"></i></span><span class="pc">${ok}/${n}</span></div>`;
+  }).join("");
+  const missed = (r.missed || []).map(m => `<div class="miss"><div class="t">${esc(m.text)}${m.skipped ? "<small>không biết</small>" : ""}</div>
+      <div>${esc(m.meaning)}</div>${m.note ? `<div class="muted" style="font-size:14px">${esc(m.note)}</div>` : ""}
+      <div class="c">${esc(m.before)}<b>${esc(m.text)}</b>${esc(m.after)}</div></div>`).join("");
+  $("#main").innerHTML = `<h1>Xong bài ôn</h1>
+    <div class="score"><b>${r.right}/${r.total}</b><span>đúng ${pct}%${r.skipped ? ` · ${r.skipped} câu không biết` : ""}</span></div>
+    ${r.mastered ? `<p class="muted">${r.mastered} mục đúng ${2} lần liên tiếp đã được đánh dấu “biết rồi”.</p>` : ""}
+    <h2>Theo độ khó trên thẻ</h2>${levels}
+    <p class="muted" style="font-size:14px">${hint(r)}</p>
+    <div class="acts">
+      ${r.missed?.length ? `<button class="primary" id="retry">Ôn lại ${r.missed.length} mục sai</button>` : ""}
+      <button id="relevel">Cập nhật trình độ theo kết quả</button>
+      <button id="done">Xong</button>
+    </div>
+    <p class="msg" id="msg"></p>
+    ${missed ? `<h2>Các mục sai</h2>${missed}` : ""}`;
+  $("#retry")?.addEventListener("click", () => start({ retry: true }));
+  $("#done").addEventListener("click", () => post("api/review/end").then(() => { picked = null; load(); }));
+  $("#relevel").addEventListener("click", async () => {
+    if (!confirm("Gửi kết quả ôn tập (cùng các mục đã biết và đã thêm) cho AI để đánh giá lại trình độ? Mất khoảng một phút.")) return;
+    const res = await post("api/relevel");
+    $("#msg").innerHTML = res.ok ? `<span class="muted">Đang đánh giá lại. Xem hồ sơ mới ở trang Thẻ từ vựng (phím V trong tome), rồi làm lại thẻ các chương chưa đọc nếu muốn.</span>` : `<span class="err">${esc(await res.text())}</span>`;
+  });
+}
+// what the scores by level say about the cards
+function hint(r) {
+  const rate = l => r.levels[l] ? r.levels[l][0] / r.levels[l][1] : null;
+  const easy = rate(1), hard = rate(3);
+  if (easy !== null && easy >= .9 && (hard === null || hard >= .75)) return "Bạn nhớ gần hết, kể cả từ khó: có thể thẻ đang chọn từ dễ hơn trình độ của bạn. Cập nhật trình độ để thẻ sau chọn từ khó hơn.";
+  if (hard !== null && hard < .5) return "Từ khó còn sai nhiều: thẻ đang chọn đúng những từ bạn cần học. Ôn lại các mục sai sau vài ngày sẽ nhớ lâu hơn.";
+  return "Ôn lại các mục sai sau vài ngày sẽ nhớ lâu hơn. Cập nhật trình độ khi đã ôn vài chương.";
+}
+
+document.addEventListener("keydown", e => {
+  if (e.metaKey || e.ctrlKey || e.altKey || !st) return;
+  if (st.question) {
+    if (answered && answered !== "…" && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); load(); }
+    else if (!answered && /^[0-9]$/.test(e.key)) {
+      const n = +e.key;
+      if (n === 0) answer(-1); else if (n <= st.question.options.length) answer(n - 1);
+    }
+  }
+});
+// back from another tab or the phone: catch up
+document.addEventListener("visibilitychange", () => { if (!document.hidden && !answered) load(); });
+load();
+</script>
+</body>
+</html>

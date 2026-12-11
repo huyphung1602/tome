@@ -3,6 +3,8 @@ package web
 import (
 	"archive/zip"
 	"bytes"
+	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -302,12 +304,12 @@ func TestVocabSync(t *testing.T) {
 	s.SetVocab(`{"on":true,"level":2,"chapters":{"0":[{"text":"word","meaning":"từ","level":3}]}}`)
 
 	type call struct {
-		on        bool
-		level, c  int
-		text, act string
+		on, margin bool
+		level, c   int
+		text, act  string
 	}
 	calls := make(chan call, 4)
-	s.SetOnWordWise(func(on bool, level int) { calls <- call{on: on, level: level, act: "ww"} })
+	s.SetOnWordWise(func(on bool, level int, margin bool) { calls <- call{on: on, level: level, margin: margin, act: "ww"} })
 	s.SetOnKnown(func(c int, text string) { calls <- call{c: c, text: text, act: "known"} })
 	post := func(u string) (int, string) {
 		resp, err := http.Post(base+u, "", nil)
@@ -321,6 +323,9 @@ func TestVocabSync(t *testing.T) {
 	if code, _ := post("ww?on=1&l=3"); code != 204 || <-calls != (call{on: true, level: 3, act: "ww"}) {
 		t.Errorf("ww: %d", code)
 	}
+	if code, _ := post("ww?on=1&l=2&m=1"); code != 204 || <-calls != (call{on: true, level: 2, margin: true, act: "ww"}) {
+		t.Errorf("ww margin: %d", code)
+	}
 	if code, _ := post("known?c=4&t=giving%20out"); code != 204 || <-calls != (call{c: 4, text: "giving out", act: "known"}) {
 		t.Errorf("known: %d", code)
 	}
@@ -330,6 +335,16 @@ func TestVocabSync(t *testing.T) {
 	s.SetOnAdd(func(c int, text string) (string, error) { return "added “" + text + "”", nil })
 	if code, body := post("add?c=4&t=giving%20out"); code != 200 || body != "added “giving out”" {
 		t.Errorf("add: %d %q", code, body)
+	}
+	if code, _ := post("remove?c=4&t=x"); code != 409 {
+		t.Errorf("remove with nobody listening: %d", code)
+	}
+	s.SetOnRemove(func(c int, text string) bool { return text == "giving out" })
+	if code, _ := post("remove?c=4&t=giving%20out"); code != 204 {
+		t.Errorf("remove: %d", code)
+	}
+	if code, _ := post("remove?c=4&t=sigh"); code != 400 {
+		t.Errorf("remove of Claude's item: %d", code)
 	}
 	if code, _ := post("known?c=4&t="); code != 400 {
 		t.Errorf("empty text: %d", code)
@@ -365,5 +380,63 @@ func TestPageWithoutInlineStyles(t *testing.T) {
 	}
 	if !strings.Contains(page, `"inline":[]`) {
 		t.Errorf("inline styles not an array: %.200s", page[strings.Index(page, `"inline"`):])
+	}
+}
+
+func TestPhoneServesTheSameReaderOnTheNetwork(t *testing.T) {
+	old := lanIP
+	lanIP = func() string { return "192.168.1.9" } // CI machines may have no Wi-Fi
+	defer func() { lanIP = old }()
+	conf := filepath.Join(t.TempDir(), "web.json")
+	s := New()
+	s.SetStateFile(conf)
+	book := testBook(t)
+	base, err := s.Open(book)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.lan != nil {
+		t.Fatal("serving the network before it was asked")
+	}
+	url, port, err := s.Phone()
+	if err != nil {
+		t.Fatal(err)
+	}
+	tok := strings.TrimSuffix(base[strings.LastIndex(strings.TrimSuffix(base, "/"), "/")+1:], "/")
+	if !strings.HasPrefix(url, "http://192.168.1.9:") || !strings.HasSuffix(url, "/"+tok+"/") {
+		t.Errorf("phone %s, loopback %s: not the same token", url, base)
+	}
+	// the network listener serves the page behind the token, and only there
+	lan := fmt.Sprintf("http://127.0.0.1:%d/", port)
+	if code, _, body := get(t, lan+tok+"/"); code != 200 || !strings.Contains(body, "Test &amp; Book") {
+		t.Errorf("page on the network listener: %d", code)
+	}
+	if code, _, _ := get(t, lan); code != 404 {
+		t.Errorf("without the token: %d", code)
+	}
+	// the page asks for the QR code the same way
+	resp, err := http.Post(base+"phone", "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got struct{ URL, SVG string }
+	json.NewDecoder(resp.Body).Decode(&got)
+	resp.Body.Close()
+	if got.URL != url || !strings.Contains(got.SVG, "<svg") {
+		t.Errorf("phone endpoint: %q %.40q", got.URL, got.SVG)
+	}
+	again, _, _ := s.Phone()
+	s.Close()
+	// another run keeps the address, so the phone can bookmark it
+	s2 := New()
+	s2.SetStateFile(conf)
+	defer s2.Close()
+	base2, _ := s2.Open(book)
+	url2, port2, err := s2.Phone()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again != url || url2 != url || port2 != port || !strings.HasSuffix(base2, "/"+tok+"/") {
+		t.Errorf("address changed: %s %s, port %d %d", url, url2, port, port2)
 	}
 }

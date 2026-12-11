@@ -45,6 +45,12 @@ func Explain(ctx context.Context, ask Ask, p Profile, title string, items []expl
 
 // sentenceAt is the sentence of text around [start, end), within its paragraph.
 func sentenceAt(text string, start, end int) string {
+	i, j := sentenceBounds(text, start, end)
+	return strings.TrimSpace(text[i:j])
+}
+
+// sentenceBounds is where the sentence around [start, end) begins and ends.
+func sentenceBounds(text string, start, end int) (int, int) {
 	i, j := start, end
 	for i > 0 && text[i-1] != '\n' && !strings.ContainsRune(".?!", rune(text[i-1])) {
 		i--
@@ -52,7 +58,7 @@ func sentenceAt(text string, start, end int) string {
 	for j < len(text) && text[j] != '\n' && !(j > end && strings.ContainsRune(".?!", rune(text[j-1]))) {
 		j++
 	}
-	return strings.TrimSpace(text[i:j])
+	return i, j
 }
 
 // evidenceLocked is what this book showed about the reader's level: the
@@ -74,9 +80,10 @@ func (a *Book) evidenceLocked() (known, added []string) {
 func (a *App) Relevel() bool {
 	a.mu.Lock()
 	known, added := a.evidenceLocked()
+	missed := a.missedLocked()
 	busy := a.analyzing
 	a.mu.Unlock()
-	if busy || len(known)+len(added) == 0 {
+	if busy || len(known)+len(added)+len(missed) == 0 {
 		return false
 	}
 	var b strings.Builder
@@ -86,6 +93,10 @@ func (a *App) Relevel() bool {
 	}
 	if len(added) > 0 {
 		fmt.Fprintf(&b, "- %d items the cards missed and they had to add (in [brackets], with the words around them): %s\n", len(added), strings.Join(added, "; "))
+	}
+	if len(missed) > 0 {
+		some := missed[:min(len(missed), 150)] // enough to go on, in a prompt of reasonable size
+		fmt.Fprintf(&b, "- %d card items they still got wrong in a multiple choice review after reading, so the cards were right about these (%d of them): %s\n", len(missed), len(some), strings.Join(some, ", "))
 	}
 	a.analyze(b.String())
 	return true

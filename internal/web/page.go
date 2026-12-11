@@ -121,7 +121,10 @@ const pageTemplate = `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#f6f1e7">
 <title>{{TITLE}}</title>
 <style>
 {{FONTS}}
@@ -138,9 +141,27 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   grid-template-columns: auto var(--measure); grid-template-rows: auto auto auto; column-gap: 3rem; row-gap: 2rem; }
 body.no-toc #frame { grid-template-columns: var(--measure); }
 #bar, #status { grid-column: -2; display: flex; justify-content: space-between; align-items: baseline; color: var(--muted); }
+#bar { grid-column: 1 / -1; } /* across the contents too: room for every button */
 #bar .title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#bar .buttons { display: flex; gap: 1.5rem; white-space: nowrap; }
-#bar .buttons button { display: inline-flex; align-items: baseline; gap: .45rem; }
+#bar .buttons { display: flex; white-space: nowrap; }
+/* buttons in groups: moving, reading aids, your words, this screen */
+#bar .grp { display: flex; gap: 1rem; }
+/* the bar takes the width of the page, never widens it: when the labels
+   don't fit, the less used ones go first, then all but word wise's */
+#bar { container-type: inline-size; min-width: 0; }
+@container (max-width: 1060px) { #gardenBtn > span, #vocabBtn > span, #phoneBtn > span, #gear > span { display: none; } #bar .grp { gap: .7rem; } }
+@container (max-width: 760px) { #tocBtn > span, #findBtn > span, #marksBtn > span { display: none; } #bar .grp + .grp { margin-left: .7rem; padding-left: .7rem; } }
+#bar .grp + .grp { margin-left: 1.1rem; padding-left: 1.1rem; border-left: 1px solid var(--line); }
+/* the choices of a setting, side by side, the current one lit */
+#bar .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 4px; font-size: 12px; overflow: hidden; }
+#bar .seg[hidden] { display: none; }
+#bar .seg i { font-style: normal; padding: 0 .45rem; color: var(--muted); }
+#levelSeg i { cursor: pointer; } #bar .seg i:hover { color: var(--fg); }
+#levelSeg i.on { color: var(--mark) !important; background: color-mix(in srgb, var(--mark) 12%, transparent); }
+#bar .seg i.on { color: var(--fg); background: color-mix(in srgb, var(--fg) 10%, transparent); }
+#bar .title { min-width: 6rem; margin-right: 1rem; }
+#bar .buttons button { display: inline-flex; align-items: center; gap: .45rem; }
+#bar .grp { align-items: center; }
 #bar .buttons button:hover { color: var(--fg); }
 /* the key, as a small keycap */
 kbd { font: 11px/1 ui-monospace, "SF Mono", Menlo, Consolas, monospace; min-width: 1.6em; text-align: center; padding: .2em .4em;
@@ -172,6 +193,21 @@ body.finding #find { display: inline-flex; } body.finding #where { display: none
 #wwpop .k { margin-top: .6rem; display: flex; justify-content: space-between; align-items: center; color: var(--muted); font-size: 12px; }
 #wwpop button, #wwadd { font: inherit; font-size: 12px; color: var(--fg); background: transparent; border: 1px solid var(--line); border-radius: 4px; padding: .1rem .5rem; cursor: pointer; }
 #wwpop button:hover, #wwadd:hover { border-color: var(--fg); }
+/* Word Wise in the margin: each item beside the line it's on */
+:root { --notes-w: 17rem; --notes-gap: 2.75rem; }
+#page { position: relative; }
+body.ww-margin #frame { grid-template-columns: auto calc(var(--measure) + var(--notes-gap) + var(--notes-w)); }
+body.ww-margin.no-toc #frame { grid-template-columns: calc(var(--measure) + var(--notes-gap) + var(--notes-w)); }
+body.ww-margin #book { width: var(--measure); }
+#notes { position: absolute; top: 0; width: var(--notes-w); display: none; }
+body.ww-margin #notes { display: block; }
+.wn { position: absolute; left: 0; right: 0; padding: 0 0 0 .75rem; border-left: 2px solid transparent; cursor: pointer;
+  font: 13.5px/1.45 "Be Vietnam Pro", system-ui, -apple-system, sans-serif; transition: border-color .12s; }
+.wn b { color: var(--mark); font-weight: 600; overflow-wrap: anywhere; margin-right: .4em; }
+.wn .m { color: var(--muted); }
+.wn i { font-style: normal; color: var(--mark); opacity: .7; font-size: 11px; margin-left: .3em; }
+.wn:hover, .wn.on { border-left-color: var(--mark); }
+.wn:hover .m, .wn.on .m { color: var(--fg); }
 #wwadd { position: absolute; z-index: 6; display: none; background: var(--bg); box-shadow: 0 4px 14px rgba(0,0,0,.15); }
 .popup h2 { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 .5rem; }
 #marks { width: 30rem; max-height: 60vh; overflow-y: auto; }
@@ -213,29 +249,94 @@ body.finding #find { display: inline-flex; } body.finding #where { display: none
 #garden .goal button { border: 1px solid var(--line); border-radius: 6px; width: 1.8rem; height: 1.6rem; margin-left: .35rem; }
 #garden .goal button:hover { border-color: var(--muted); color: var(--fg); }
 #garden .empty { color: var(--muted); margin: 1rem 0; }
+.ic { display: none; }
+#markHere { display: none; }
+#phonePop { width: 19rem; text-align: center; }
+#phonePop .qr svg { width: 100%; height: auto; display: block; border-radius: 6px; }
+#phonePop .url { font-size: 12px; word-break: break-all; color: var(--muted); user-select: all; }
+#phonePop .hint { color: var(--muted); font-size: 12px; margin: .5rem 0 0; }
 @media (max-width: 900px) {
   #frame { grid-template-columns: min(var(--measure), 92vw); }
   #toc { position: fixed; inset: 0 auto 0 0; width: 80vw; max-width: 20rem; background: var(--bg); z-index: 4; padding: 2rem 1.5rem; display: none; }
   body.toc-open #toc { display: block; }
+}
+/* phones: the whole screen, a bar of icons, sheets from the bottom */
+@media (max-width: 700px) {
+  html, body { -webkit-text-size-adjust: 100%; touch-action: manipulation; }
+  #frame { position: fixed; inset: 0; transform: none; display: flex; flex-direction: column; gap: 0; }
+  #bar { flex: none; padding: calc(env(safe-area-inset-top) + 6px) max(12px, env(safe-area-inset-right)) 6px max(16px, env(safe-area-inset-left));
+    border-bottom: 1px solid var(--line); align-items: center; }
+  #bar .title { flex: 1; min-width: 0; color: var(--fg); font-weight: 600; font-size: 15px; }
+  #bar .buttons { gap: 2px; }
+  #bar .buttons button { width: 42px; height: 42px; justify-content: center; align-items: center; border-radius: 10px; color: var(--muted); }
+  #bar .buttons button:active { background: color-mix(in srgb, var(--fg) 10%, transparent); }
+  #bar .grp { display: contents; }
+  #bar .buttons kbd, #bar .buttons button > span, #gardenBtn, #marginBtn, #vocabBtn, #phoneBtn { display: none !important; }
+  .ic { display: block; width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+  b.ic { width: auto; height: auto; font: 600 16px/1 Georgia, serif; letter-spacing: -.02em; }
+  #wwBtn.on { color: var(--mark); }
+  #page { flex: 1; height: auto !important; min-height: 0; margin: 0; padding: 18px max(20px, env(safe-area-inset-right)) 40px max(20px, env(safe-area-inset-left));
+    overscroll-behavior: contain; }
+  #status { flex: none; padding: 7px 16px calc(env(safe-area-inset-bottom) + 7px); border-top: 1px solid var(--line); font-size: 12px; gap: .75rem; }
+  #status > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #q { width: 9rem; font-size: 16px; } /* 16px: iOS doesn't zoom in */
+  #note { margin-left: .5rem; }
+  /* the contents slide in under the bar, so its button still closes them */
+  #bar { position: relative; z-index: 5; background: var(--bg); }
+  #toc { top: var(--bar-h, 54px); width: 84vw; max-width: 22rem; padding: 1rem 1.25rem 2rem; box-shadow: 0 0 40px rgba(0,0,0,.25); height: auto !important; border: 0; }
+  #toc a { font-size: 15px; padding: .45rem 0 .45rem calc(var(--depth) * 1rem); }
+  /* sheets */
+  .popup, #settings, #wwpop { position: fixed !important; left: 0 !important; right: 0 !important; top: auto !important; bottom: 0 !important;
+    width: auto !important; max-width: none !important; border-radius: 16px 16px 0 0 !important; border-width: 1px 0 0 !important;
+    padding: 18px 20px calc(env(safe-area-inset-bottom) + 18px) !important; box-shadow: 0 -10px 40px rgba(0,0,0,.22) !important; }
+  .popup::before, #settings::before, #wwpop::before { content: ""; display: block; width: 36px; height: 4px; border-radius: 2px; background: var(--line); margin: -8px auto 12px; }
+  #marks { max-height: 70vh; }
+  #markHere { display: block; width: 100%; padding: .7rem; margin: 0 0 .5rem; border: 1px solid var(--line); border-radius: 10px; font-size: 15px; }
+  #markList .row { padding: .6rem .5rem; } #markList .snip { font-size: 15px; }
+  #settings .row button { flex: 1; padding: .6rem .5rem; font-size: 15px; }
+  #wwpop { font-size: 17px; line-height: 1.5; }
+  #wwpop .t { font-size: 19px; } #wwpop .t span { font-size: 13px; }
+  #wwpop .n { font-size: 15px; }
+  #wwpop .k { margin-top: 1rem; font-size: 13px; } #wwpop .k span { display: none; }
+  #wwpop .k button { flex: 1; font-size: 16px; padding: .7rem; border-radius: 10px; }
+  #wwadd { position: fixed !important; left: 16px !important; right: 16px !important; top: auto !important; bottom: calc(env(safe-area-inset-bottom) + 52px) !important;
+    font-size: 16px; padding: .8rem 1rem; border-radius: 12px; border: 0; background: var(--fg); color: var(--bg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #notes { display: none !important; }
+  /* the sync state as a dot */
+  #sync { font-size: 0; flex: none; }
+  #sync::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--muted); vertical-align: middle; }
+  #sync.on::before { background: var(--tg); } #sync.off::before { background: var(--mark); }
+  #sync.off::after { content: "tome closed"; font-size: 12px; margin-left: .4rem; color: var(--mark); }
+  #marks > .hint { display: none; }
+  #wwpop .t { color: var(--mark); }
+  /* the rest of the page dims behind the contents */
+  body.toc-open #frame::after { content: ""; position: fixed; inset: 0; background: rgba(0,0,0,.35); z-index: 3; }
+  #settings .row[data-key="size"] .cur { color: var(--muted); }
+  #levelSeg, #settings [data-key="wwm"] { display: none !important; } /* no margin on a phone */
 }
 </style>
 </head>
 <body>
 <div id="frame">
   <div id="bar"><span class="title">{{TITLE}}</span><span class="buttons">
-    <button id="tocBtn" title="contents (t)"><kbd>t</kbd>contents</button>
-    <button id="findBtn" title="search (/)"><kbd>/</kbd>search</button>
-    <button id="marksBtn" title="bookmarks (')"><kbd>'</kbd>bookmarks</button>
-    <button id="gardenBtn" title="reading garden (ctrl+g)"><kbd>⌃g</kbd>garden</button>
-    <button id="wwBtn" title="underline the words you may not know (w), fewer or more with W"><kbd>w</kbd><span>word wise</span></button>
-    <button id="vocabBtn" title="your level, and cards to print or read on a phone (V)"><kbd>V</kbd>vocabulary</button>
-    <button id="gear" title="theme and font"><kbd>,</kbd>settings</button></span></div>
+    <span class="grp"><button id="tocBtn" title="contents (t)" aria-label="contents"><kbd>t</kbd><span>contents</span><svg class="ic" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h11"/></svg></button>
+    <button id="findBtn" title="search (/)" aria-label="search"><kbd>/</kbd><span>search</span><svg class="ic" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5"/></svg></button>
+    <button id="marksBtn" title="bookmarks (')" aria-label="bookmarks"><kbd>'</kbd><span>bookmarks</span><svg class="ic" viewBox="0 0 24 24"><path d="M7 4h10v16l-5-4-5 4z"/></svg></button></span>
+    <span class="grp"><button id="wwBtn" title="underline the words you may not know (w), fewer or more with W" aria-label="word wise"><kbd>w</kbd><span>word wise</span><b class="ic">Aa</b></button>
+    <span id="levelSeg" class="seg" title="how many words: fewer or more with W" hidden><i data-l="3">few</i><i data-l="2">some</i><i data-l="1">all</i></span>
+    <button id="marginBtn" title="meanings in the margin, or in popups (M)" hidden><kbd>M</kbd><span class="seg"><i data-m="1">margin</i><i data-m="0">popups</i></span></button></span>
+    <span class="grp"><button id="gardenBtn" title="reading garden (ctrl+g)"><kbd>⌃g</kbd><span>garden</span></button>
+    <button id="vocabBtn" title="your level, and cards to print or read on a phone (V)"><kbd>V</kbd><span>vocabulary</span></button></span>
+    <span class="grp"><button id="phoneBtn" title="read on your phone, on the same Wi-Fi (P)" aria-label="read on your phone"><kbd>P</kbd><span>phone</span></button>
+    <button id="gear" title="theme and font (,)" aria-label="settings"><kbd>,</kbd><span>settings</span><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 0 0 16z" fill="currentColor"/></svg></button></span></span></div>
   <nav id="toc">{{TOC}}</nav>
-  <div id="page"><div id="book"></div></div>
+  <div id="page"><div id="book"></div><div id="notes"></div></div>
   <div id="status"><span><span id="where"></span><span id="find"><span>/</span><input id="q" autocomplete="off" spellcheck="false"><span id="count"></span></span><span id="note"></span></span><span id="sync"></span></div>
 </div>
 <div id="wwpop"></div><button id="wwadd">+ add to card</button>
-<div id="marks" class="popup"><h2>bookmarks</h2><div id="markList"></div>
+<div id="phonePop" class="popup"><h2>read on your phone</h2><div class="qr"></div><p class="url"></p>
+  <p class="hint">scan with the camera, on the same Wi-Fi · it follows tome: same page, bookmarks and word wise · tome must stay open</p></div>
+<div id="marks" class="popup"><h2>bookmarks</h2><button id="markHere">+ bookmark this page</button><div id="markList"></div>
   <p class="hint">B bookmarks the paragraph at the top · or click the left margin next to a paragraph</p></div>
 <div id="garden"><div class="wrap">
   <header><span><b>garden</b><span class="summary"></span></span><button class="close" title="close (esc)">esc ×</button></header>
@@ -246,6 +347,9 @@ body.finding #find { display: inline-flex; } body.finding #where { display: none
 <div id="settings">
   <h2>theme</h2><div class="row" data-key="theme"><button data-v="terminal">terminal</button><button data-v="paper">paper</button><button data-v="night">night</button></div>
   <h2>font</h2><div class="row" data-key="font"><button data-v="mono">mono</button><button data-v="serif">serif</button><button data-v="sans">sans</button></div>
+  <h2>size</h2><div class="row" data-key="size"><button data-v="-1" title="smaller">A−</button><button data-v="0" class="cur"></button><button data-v="1" title="bigger">A+</button></div>
+  <h2>word wise</h2><div class="row" data-key="ww"><button data-v="0">off</button><button data-v="3" title="only the rarest words">few</button><button data-v="2">some</button><button data-v="1" title="every word you may not know">all</button></div>
+  <div class="row" data-key="wwm"><button data-v="1">in the margin</button><button data-v="0">in popups</button></div>
 </div>
 <script>
 const data = {{DATA}};
@@ -265,6 +369,9 @@ const FONTS = {
 const store = { get(k, d) { try { return localStorage.getItem("tome." + k) || d; } catch { return d; } },
                 set(k, v) { try { localStorage.setItem("tome." + k, v); } catch {} } };
 
+// a phone: the whole screen, sheets, touch (the CSS has the same query)
+const phoneUI = matchMedia("(max-width: 700px)");
+const isPhone = () => phoneUI.matches;
 const page = document.getElementById("page");
 const host = document.getElementById("book");
 const root = host.attachShadow({ mode: "open" });
@@ -313,6 +420,8 @@ theme.textContent = ` + "`" + `
 :host .tome-ww { text-decoration: underline dashed !important; text-decoration-color: color-mix(in srgb, var(--muted) 75%, transparent) !important;
   text-decoration-thickness: 1px !important; text-underline-offset: .25em; cursor: pointer; }
 :host .tome-ww:hover, :host .tome-ww.tome-ww-on { text-decoration-color: var(--accent) !important; }
+/* a narrow column: no gaps from justified lines */
+@media (max-width: 700px) { :host :where(p, li, dd, blockquote, div) { text-align: start !important; hyphens: auto; -webkit-hyphens: auto; } }
 /* a heading that links back to the contents keeps the heading's color */
 :host :is(h1, h2, h3, h4, h5, h6) a { color: inherit !important; }
 }
@@ -328,20 +437,29 @@ function apply() {
   const t = tname === "terminal" ? (data.terminal || (matchMedia("(prefers-color-scheme: dark)").matches ? THEMES.night : THEMES.paper)) : THEMES[tname];
   for (const [k, v] of Object.entries(t)) if (k !== "dark") document.documentElement.style.setProperty("--" + k, v);
   host.classList.toggle("dark", !!t.dark);
+  document.querySelector('meta[name="theme-color"]').content = t.bg;
   const f = FONTS[store.get("font", "serif")];
   document.documentElement.style.setProperty("--font", f.font);
-  document.documentElement.style.setProperty("--size", f.size + "px");
+  const step = +store.get("size", "0") || 0;
+  document.documentElement.style.setProperty("--size", Math.round(f.size * (1 + step / 10)) + "px");
+  document.querySelector('#settings [data-key="size"] .cur').textContent = (100 + step * 10) + "%";
   document.documentElement.style.setProperty("--measure", f.measure);
   for (const row of document.querySelectorAll("#settings .row"))
-    for (const b of row.children) b.classList.toggle("on", b.dataset.v === store.get(row.dataset.key, row.dataset.key === "theme" ? "terminal" : "serif"));
+    if (!["size", "ww", "wwm"].includes(row.dataset.key)) for (const b of row.children) b.classList.toggle("on", b.dataset.v === store.get(row.dataset.key, row.dataset.key === "theme" ? "terminal" : "serif"));
   layout();
   placeMarks();
+  if (vocab && vocab.margin) buildNotes(); // the measure may have changed
 }
 // the reading frame: at most data.lines lines tall, like tome's
 let lineH = 32;
 function layout() {
   const size = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--size")) || 19;
   lineH = size * 1.7;
+  if (isPhone()) { // the page scrolls, as tall as the screen allows
+    page.style.height = document.getElementById("toc").style.height = "";
+    document.documentElement.style.setProperty("--frame-h", (innerHeight - 140) + "px");
+    return;
+  }
   const room = innerHeight - 190;
   const lines = Math.max(8, Math.min(data.lines, Math.floor(room / lineH)));
   const h = Math.round(lines * lineH);
@@ -360,20 +478,42 @@ gear.addEventListener("click", e => {
 settings.addEventListener("click", e => {
   e.stopPropagation();
   const b = e.target.closest("button"); if (!b) return;
+  const key = b.parentElement.dataset.key;
+  if (key === "ww" || key === "wwm") { // tome keeps these, and says back
+    if (!vocab) { note("word wise needs tome running"); return; }
+    if (key === "ww") wwSet(b.dataset.v !== "0", b.dataset.v === "0" ? vocab.level : +b.dataset.v);
+    else wwSet(true, vocab.level, b.dataset.v === "1");
+    return;
+  }
+  if (key === "size") { // steps of 10%, from 70% to 160%
+    const n = Math.max(-3, Math.min(6, +store.get("size", "0") + +b.dataset.v));
+    store.set("size", String(b.dataset.v === "0" ? 0 : n)); apply(); return;
+  }
   store.set(b.parentElement.dataset.key, b.dataset.v); apply();
 });
 document.addEventListener("click", () => settings.classList.remove("open"));
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", apply);
+phoneUI.addEventListener("change", apply);
 addEventListener("resize", layout);
 
 // ---- contents
 function toggleTOC() {
-  if (innerWidth <= 900) document.body.classList.toggle("toc-open");
+  if (innerWidth <= 900) {
+    document.documentElement.style.setProperty("--bar-h", document.getElementById("bar").getBoundingClientRect().bottom + "px");
+    document.body.classList.toggle("toc-open");
+    const cur = document.querySelector("#toc a.current");
+    if (cur) cur.scrollIntoView({ block: "center" }); // where you are, not the cover
+  }
   else document.body.classList.toggle("no-toc");
   store.set("toc", document.body.classList.contains("no-toc") ? "hidden" : "shown");
+  if (vocab && vocab.margin) { buildNotes(); status(); } // the margin may fit now
 }
 if (store.get("toc", "shown") === "hidden") document.body.classList.add("no-toc");
-document.getElementById("tocBtn").addEventListener("click", toggleTOC);
+document.getElementById("tocBtn").addEventListener("click", e => { e.stopPropagation(); toggleTOC(); });
+// the drawer closes on a tap beside it, and the page stays where it was
+document.addEventListener("click", e => {
+  if (document.body.classList.contains("toc-open") && !e.target.closest("#toc")) { e.stopPropagation(); e.preventDefault(); document.body.classList.remove("toc-open"); }
+}, true);
 const links = [...document.querySelectorAll("#toc a")];
 const targets = links.map(a => root.getElementById(a.dataset.target));
 document.getElementById("toc").addEventListener("click", e => {
@@ -399,7 +539,7 @@ function status() {
   const max = page.scrollHeight - page.clientHeight;
   const pct = max > 0 ? Math.round(100 * page.scrollTop / max) : 100;
   document.getElementById("where").textContent = (cur >= 0 ? links[cur].textContent + " · " : "") + pct + "%" +
-    (gardenView ? " · " + gardenView.today : "") + (vocab && vocab.on ? " · ww " + wwLevels[vocab.level] : "");
+    (gardenView && !isPhone() ? " · " + gardenView.today : "") + (vocab && vocab.on ? " · ww " + wwLevels[vocab.level] + (vocab.margin && !isPhone() ? (marginNarrow ? " · too narrow for the margin" + (document.body.classList.contains("no-toc") ? "" : ", t hides the contents") : " · margin") : "") : "");
 }
 
 // ---- keys, like tome: pages turn by the whole frame
@@ -456,7 +596,7 @@ function jump(c, b) { quietUntil = Date.now() + 400; sent = c + "," + b; showBlo
 function connect() {
   const es = new EventSource(data.base + "events");
   const label = document.getElementById("sync");
-  es.addEventListener("open", () => { label.textContent = "synced with tome"; });
+  es.addEventListener("open", () => { label.textContent = "synced with tome"; label.className = "on"; });
   es.addEventListener("pos", e => { const [c, b] = e.data.split(",").map(Number); jump(c, b); });
   es.addEventListener("book", () => location.reload());
   es.addEventListener("bookmarks", e => {
@@ -467,7 +607,7 @@ function connect() {
   });
   es.addEventListener("vocab", e => { vocab = JSON.parse(e.data); applyVocab(); });
   es.addEventListener("garden", e => { gardenView = JSON.parse(e.data); status(); if (gardenEl.classList.contains("open")) renderGarden(); });
-  es.addEventListener("error", () => { label.textContent = "tome closed"; });
+  es.addEventListener("error", () => { label.textContent = "tome closed"; label.className = "off"; });
 }
 
 // ---- status notes
@@ -533,6 +673,7 @@ function marginBlock(e) {
   return { blk: el && el.closest("[data-tb]"), edge };
 }
 page.addEventListener("click", e => {
+  if (isPhone()) return; // a tap by the edge is only a tap
   const { blk, edge } = marginBlock(e); if (!edge || !blk) return;
   toggleMark(+blk.closest("section").id.slice(1), +blk.dataset.tb);
 });
@@ -550,7 +691,7 @@ function hover(blk, edge) {
   page.style.cursor = on ? "pointer" : "";
   page.title = on ? (blk.classList.contains("tome-bm") ? "remove bookmark" : "bookmark this paragraph (B)") : "";
 }
-page.addEventListener("mousemove", e => { const { blk, edge } = marginBlock(e); hover(blk, edge); });
+page.addEventListener("mousemove", e => { if (!isPhone()) { const { blk, edge } = marginBlock(e); hover(blk, edge); } });
 page.addEventListener("mouseleave", () => hover(null, false));
 function openPopup(id, button) {
   const pop = document.getElementById(id), r = document.getElementById(button).getBoundingClientRect();
@@ -563,6 +704,25 @@ function openPopup(id, button) {
 function closePopups() { for (const p of document.querySelectorAll(".popup, #settings")) p.classList.remove("open"); }
 document.getElementById("marksBtn").addEventListener("click", e => { e.stopPropagation(); openPopup("marks", "marksBtn"); });
 document.getElementById("marks").addEventListener("click", e => e.stopPropagation());
+document.getElementById("markHere").addEventListener("click", () => {
+  const p = blockAt(); if (!p) return;
+  closePopups(); toggleMark(p.c, p.b);
+});
+// the QR code of this page on the local network, for a phone
+document.getElementById("phoneBtn").addEventListener("click", async e => {
+  e.stopPropagation();
+  const pop = document.getElementById("phonePop");
+  if (pop.classList.contains("open")) { closePopups(); return; }
+  try {
+    const r = await fetch(data.base + "phone", { method: "POST" });
+    if (!r.ok) throw new Error(await r.text());
+    const ph = await r.json();
+    pop.querySelector(".qr").innerHTML = ph.svg;
+    pop.querySelector(".url").textContent = ph.url;
+    openPopup("phonePop", "phoneBtn");
+  } catch (err) { note(err.message.trim() || "tome isn't running"); }
+});
+document.getElementById("phonePop").addEventListener("click", e => e.stopPropagation());
 document.addEventListener("click", closePopups);
 
 // ---- search, "smart accent" like tome: no accents typed = accents ignored
@@ -647,6 +807,7 @@ addEventListener("keydown", e => {
   else if (e.key === "B") { const p = blockAt(); if (p) toggleMark(p.c, p.b); }
   else if (e.key === "'") { e.preventDefault(); openPopup("marks", "marksBtn"); }
   else if (e.key === ",") gear.click();
+  else if (e.key === "P") document.getElementById("phoneBtn").click();
   else if (e.key === "Escape") { closePopups(); if (hits.length || document.body.classList.contains("finding")) closeFind(); }
 });
 
@@ -747,7 +908,7 @@ for (const ev of ["keydown", "wheel", "mousemove", "pointerdown", "touchstart"])
 
 // ---- Word Wise: tome sends each chapter's card; hard words get a dashed
 // underline and a click shows the meaning. Ticks and additions go to tome.
-var vocab = null, wwOpen = null; // var: status() runs before this line does
+var vocab = null, wwOpen = null, marginNarrow = false; // var: status() runs before this line does
 const wwLevels = { 3: "few", 2: "some", 1: "all" };
 function wwFold(s) { return s.toLowerCase().replace(/[’‘ʼ]/g, "'").replace(/[“”]/g, '"').replace(/[–—]/g, "-"); }
 function wwClear() {
@@ -828,13 +989,129 @@ function applyVocab() {
       if (sec) wwWrap(sec, items.filter(it => !it.known && (it.added || it.level >= vocab.level)).map(it => it));
     }
   }
+  buildNotes();
   page.scrollTop = y;
   status();
   const btn = document.getElementById("wwBtn");
   btn.classList.toggle("on", !!(vocab && vocab.on));
-  btn.querySelector("span").textContent = vocab && vocab.on ? "word wise: " + wwLevels[vocab.level] : "word wise";
+  const mb = document.getElementById("marginBtn");
+  mb.hidden = !(vocab && vocab.on);
+  for (const i of mb.querySelectorAll(".seg i")) i.classList.toggle("on", (i.dataset.m === "1") === !!(vocab && vocab.margin));
+  const ls = document.getElementById("levelSeg");
+  ls.hidden = !(vocab && vocab.on);
+  for (const i of ls.children) i.classList.toggle("on", vocab && +i.dataset.l === vocab.level);
+  // and the same in the settings
+  for (const b of document.querySelectorAll('#settings [data-key="ww"] button')) b.classList.toggle("on", !!vocab && (vocab.on ? +b.dataset.v === vocab.level : b.dataset.v === "0"));
+  for (const b of document.querySelectorAll('#settings [data-key="wwm"] button')) b.classList.toggle("on", !!vocab && vocab.on && (b.dataset.v === "1") === !!vocab.margin);
 }
+// ---- Word Wise in the margin: a note per item, at the line of its first
+// word, or under the note before when they would overlap
+const notesEl = document.getElementById("notes");
+const wwShown = spine => (vocab.chapters[spine] || []).filter(it => !it.known && (it.added || it.level >= vocab.level));
+function buildNotes() {
+  notesEl.textContent = "";
+  document.body.classList.remove("ww-margin");
+  marginNarrow = false;
+  if (!vocab || !vocab.on || !vocab.margin || isPhone()) return;
+  document.body.classList.add("ww-margin");
+  if (document.getElementById("frame").getBoundingClientRect().width > innerWidth - 24) {
+    document.body.classList.remove("ww-margin"); // popups, until the window is wider
+    marginNarrow = true;
+    return;
+  }
+  const frag = document.createDocumentFragment();
+  for (const sec of sections) {
+    const items = wwShown(sec.id.slice(1)), seen = new Set();
+    for (const sp of sec.querySelectorAll(".tome-ww")) {
+      const k = sp.dataset.k, it = items[+k];
+      if (seen.has(k) || !it) continue;
+      seen.add(k);
+      const n = document.createElement("div");
+      n.className = "wn";
+      n.innerHTML = "<b>" + esc(it.text) + "</b>" + '<span class="m">' + esc(it.meaning || "") + "</span>" + (it.added ? "<i>+ you added</i>" : "");
+      n.span = sp;
+      sp.note = n;
+      frag.appendChild(n);
+    }
+  }
+  notesEl.appendChild(frag);
+  placeNotes();
+}
+function placeNotes() {
+  const ns = [...notesEl.children];
+  if (!ns.length) return;
+  const pr = page.getBoundingClientRect();
+  notesEl.style.left = (host.getBoundingClientRect().right - pr.left + parseFloat(getComputedStyle(document.documentElement).fontSize) * 2.75) + "px";
+  for (const n of ns) n.hidden = false; // to measure them all
+  // read everything, then write: one layout
+  const tops = ns.map(n => { const r = n.span.getBoundingClientRect(); return r.top - pr.top + page.scrollTop + (r.height - 19.6) / 2; });
+  const hs = ns.map(n => n.offsetHeight);
+  const order = ns.map((_, i) => i).sort((a, b) => tops[a] - tops[b]);
+  // notes that would overlap form a group, centered on where its notes
+  // want to be, so a crowded paragraph's notes use the room above too
+  // (placeNotes in tome's wordwise.go does the same)
+  const gap = 6, gs = [];
+  const settle = i => { const g = gs[i], low = i ? gs[i - 1].start + gs[i - 1].h : 0; g.start = Math.max(low, g.sum / g.ids.length); };
+  for (const i of order) {
+    gs.push({ ids: [i], sum: tops[i], h: hs[i] + gap, start: 0 });
+    settle(gs.length - 1);
+    while (gs.length > 1) {
+      const a = gs[gs.length - 2], b = gs[gs.length - 1];
+      if (b.sum / b.ids.length >= a.start + a.h) break;
+      a.sum += b.sum - b.ids.length * a.h; a.ids.push(...b.ids); a.h += b.h;
+      gs.pop();
+      settle(gs.length - 1);
+    }
+  }
+  // a note put far from its line stays out: its word keeps the popup
+  for (const g of gs) {
+    let y = g.start;
+    for (const i of g.ids) {
+      const out = Math.abs(y - tops[i]) > 5 * lineH;
+      ns[i].hidden = out;
+      ns[i].style.top = y + "px";
+      y += hs[i] + gap;
+    }
+  }
+}
+// the book's height changes as images load: the notes follow
+let placeQueued = false;
+new ResizeObserver(() => {
+  if (placeQueued || !notesEl.children.length) return;
+  placeQueued = true;
+  requestAnimationFrame(() => { placeQueued = false; placeNotes(); });
+}).observe(host);
+// and the notes' own height, once their font has loaded
+const replace = () => { if (notesEl.children.length) placeNotes(); };
+document.fonts.addEventListener("loadingdone", replace);
+document.fonts.ready.then(replace);
+let rebuildTimer = 0;
+addEventListener("resize", () => { clearTimeout(rebuildTimer); rebuildTimer = setTimeout(() => { if (vocab && vocab.margin) { buildNotes(); status(); } }, 150); });
+// a note and its words light up together
+function wwLight(sp, on) {
+  if (!sp) return;
+  const sec = sp.closest("section");
+  for (const s of sec.querySelectorAll('.tome-ww[data-k="' + sp.dataset.k + '"]')) s.classList.toggle("tome-ww-on", on || !!(wwOpen && wwOpen.k === sp.dataset.k && wwOpen.sec === sec));
+  if (sp.note) sp.note.classList.toggle("on", on);
+}
+notesEl.addEventListener("mouseover", e => { const n = e.target.closest(".wn"); if (n) wwLight(n.span, true); });
+notesEl.addEventListener("mouseout", e => { const n = e.target.closest(".wn"); if (n && !n.contains(e.relatedTarget)) wwLight(n.span, false); });
+root.addEventListener("mouseover", e => { const sp = e.target.closest && e.target.closest(".tome-ww"); if (sp && sp.note) sp.note.classList.add("on"); });
+root.addEventListener("mouseout", e => { const sp = e.target.closest && e.target.closest(".tome-ww"); if (sp && sp.note) sp.note.classList.remove("on"); });
+notesEl.addEventListener("click", e => {
+  const n = e.target.closest(".wn"); if (!n) return;
+  e.stopPropagation();
+  wwToggle(n.span);
+});
 function vocabPage() { fetch(data.base + "vocabpage", { method: "POST" }).then(r => { if (!r.ok) note("run tome vocab for this book"); }).catch(() => note("tome isn't running")); }
+document.getElementById("marginBtn").addEventListener("click", e => {
+  e.stopPropagation();
+  if (vocab) wwSet(true, vocab.level, !vocab.margin);
+});
+document.getElementById("levelSeg").addEventListener("click", e => {
+  e.stopPropagation();
+  const i = e.target.closest("i"); if (i && vocab) wwSet(true, +i.dataset.l);
+});
 document.getElementById("vocabBtn").addEventListener("click", e => { e.stopPropagation(); vocabPage(); });
 document.getElementById("wwBtn").addEventListener("click", e => {
   e.stopPropagation();
@@ -850,21 +1127,35 @@ function wwClose() {
   for (const s of root.querySelectorAll(".tome-ww-on")) s.classList.remove("tome-ww-on");
   wwOpen = null;
 }
+// a click on the word, or its note, whose popup is open closes it
+function wwToggle(sp) {
+  if (wwOpen && wwOpen.k === sp.dataset.k && wwOpen.sec === sp.closest("section")) wwClose();
+  else wwShow(sp);
+}
 function wwShow(sp) {
   const w = wwItem(sp); if (!w || !w.item) return;
   wwClose();
   const it = w.item, pop = document.getElementById("wwpop");
   pop.innerHTML = '<div class="t">' + esc(it.text) + (it.page ? "<span>p." + it.page + "</span>" : "") + "</div>" +
     '<p class="m">' + esc(it.meaning || "") + "</p>" + (it.note ? '<p class="n">' + esc(it.note) + "</p>" : "") +
-    '<div class="k"><span>k known · esc close</span><button>known</button></div>';
-  pop.querySelector("button").addEventListener("click", e => { e.stopPropagation(); wwKnown(); });
+    (it.added ? '<div class="k"><span>you added this · esc close</span><button>remove</button></div>'
+      : '<div class="k"><span>k known · esc close</span><button>known</button></div>');
+  pop.querySelector("button").addEventListener("click", e => { e.stopPropagation(); it.added ? wwRemove() : wwKnown(); });
   for (const s of root.querySelectorAll('.tome-ww[data-k="' + sp.dataset.k + '"]')) if (s.closest("section") === sp.closest("section")) s.classList.add("tome-ww-on");
   pop.classList.add("open");
   const r = sp.getBoundingClientRect();
+  if (isPhone()) { // a sheet at the bottom: keep the word above it
+    const over = r.bottom + 16 - (innerHeight - pop.offsetHeight);
+    if (over > 0) page.scrollBy({ top: over, behavior: "smooth" });
+    w.k = sp.dataset.k; w.sec = sp.closest("section");
+    wwOpen = w;
+    return;
+  }
   let top = r.bottom + scrollY + 6;
   if (top + pop.offsetHeight > innerHeight - 8) top = r.top + scrollY - pop.offsetHeight - 6;
   pop.style.left = Math.max(8, Math.min(r.left + scrollX, innerWidth - pop.offsetWidth - 8)) + "px";
   pop.style.top = Math.max(8, top) + "px";
+  w.k = sp.dataset.k; w.sec = sp.closest("section");
   wwOpen = w;
 }
 function wwKnown() {
@@ -873,27 +1164,58 @@ function wwKnown() {
   fetch(data.base + "known?c=" + w.spine + "&t=" + encodeURIComponent(w.item.text), { method: "POST" })
     .then(() => note("“" + w.item.text + "” marked known")).catch(() => note("tome isn't running"));
 }
-function wwSet(on, level) {
-  fetch(data.base + "ww?on=" + (on ? 1 : 0) + "&l=" + level, { method: "POST" }).catch(() => note("tome isn't running"));
+function wwRemove() {
+  if (!wwOpen) return;
+  const w = wwOpen; wwClose();
+  fetch(data.base + "remove?c=" + w.spine + "&t=" + encodeURIComponent(w.item.text), { method: "POST" })
+    .then(r => note(r.ok ? "removed “" + w.item.text + "”" : "couldn't remove it")).catch(() => note("tome isn't running"));
+}
+function wwSet(on, level, margin = vocab.margin) {
+  fetch(data.base + "ww?on=" + (on ? 1 : 0) + "&l=" + level + "&m=" + (margin ? 1 : 0), { method: "POST" }).catch(() => note("tome isn't running"));
 }
 root.addEventListener("click", e => {
   const sp = e.target.closest && e.target.closest(".tome-ww");
   if (!sp || String(getSelection())) return;
   e.stopPropagation();
-  wwShow(sp);
+  wwToggle(sp);
 });
 document.getElementById("wwpop").addEventListener("click", e => e.stopPropagation());
 document.addEventListener("click", () => { wwClose(); document.getElementById("wwadd").style.display = "none"; });
 // a selection in the book can go on its chapter's card
 const wwAdd = document.getElementById("wwadd");
-let wwSel = null;
+let wwSel = null, selTimer = 0;
+// the selection in the book, and its chapter
+function bookSelection() {
+  const sel = root.getSelection ? root.getSelection() : getSelection();
+  const text = String(sel || "").replace(/\s+/g, " ").trim();
+  if (!text) return null;
+  const n = sel.anchorNode, el = n && (n.nodeType === 1 ? n : n.parentElement);
+  let sec = el && el.closest ? el.closest("section.tome-chapter") : null;
+  if (!sec) { const p = blockAt(); sec = p && root.getElementById("c" + p.c); } // Safari keeps the node outside
+  return sec ? { spine: +sec.id.slice(1), text } : null;
+}
+// on a phone, a long press selects: the button waits at the bottom,
+// clear of the system's copy menu
+document.addEventListener("selectionchange", () => {
+  if (!isPhone()) return;
+  clearTimeout(selTimer);
+  selTimer = setTimeout(() => {
+    const sel = vocab && vocab.on ? bookSelection() : null;
+    if (!sel || sel.text.length > 120) { wwAdd.style.display = "none"; return; }
+    wwSel = sel;
+    wwAdd.textContent = "+ add “" + (sel.text.length > 28 ? sel.text.slice(0, 27) + "…" : sel.text) + "” to the card";
+    wwAdd.style.display = "block";
+  }, 250);
+});
 page.addEventListener("mouseup", e => {
+  if (isPhone()) return; // selectionchange does it
   setTimeout(() => {
     const text = String(getSelection()).replace(/\s+/g, " ").trim();
     const el = root.elementFromPoint ? root.elementFromPoint(e.clientX, e.clientY) : null;
     const sec = el && el.closest("section.tome-chapter");
     if (!vocab || !vocab.on || !text || text.length > 120 || !sec) { wwAdd.style.display = "none"; return; }
     wwSel = { spine: +sec.id.slice(1), text };
+    wwAdd.textContent = "+ add to card";
     wwAdd.style.left = Math.min(e.clientX + scrollX + 8, innerWidth - 140) + "px";
     wwAdd.style.top = (e.clientY + scrollY + 12) + "px";
     wwAdd.style.display = "block";
@@ -909,6 +1231,7 @@ wwAdd.addEventListener("click", async e => {
     const r = await fetch(data.base + "add?c=" + wwSel.spine + "&t=" + encodeURIComponent(wwSel.text), { method: "POST" });
     note(await r.text());
   } catch { note("tome isn't running"); }
+  (root.getSelection ? root.getSelection() : getSelection()).removeAllRanges();
   getSelection().removeAllRanges();
 });
 addEventListener("keydown", e => {
@@ -918,6 +1241,7 @@ addEventListener("keydown", e => {
   if (!vocab) return;
   if (e.key === "w") wwSet(!vocab.on, vocab.level);
   else if (e.key === "W") wwSet(true, vocab.on ? { 2: 1, 1: 3, 3: 2 }[vocab.level] : vocab.level);
+  else if (e.key === "M") wwSet(true, vocab.level, !(vocab.on && vocab.margin));
   else if (e.key === "V") vocabPage();
 }, true);
 

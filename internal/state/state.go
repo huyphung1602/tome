@@ -170,11 +170,12 @@ func Reading(dir, skip string) map[string]map[string]int {
 type Prefs struct {
 	HideTOC      bool  `json:"hide_toc,omitempty"`
 	TOCWidth     int   `json:"toc_width,omitempty"`
-	ReadHeight   int   `json:"read_height,omitempty"`     // rows; 0 = default
-	Hinted       bool  `json:"hinted,omitempty"`          // the "press ? for keybinds" hint was shown
-	DailyMinutes int   `json:"daily_minutes,omitempty"`   // the garden's goal; 0 = default
-	WordWise     *bool `json:"word_wise,omitempty"`       // nil until the reader turns it on or off
-	WordWiseLvl  int   `json:"word_wise_level,omitempty"` // 3, 2 or 1; 0 = default
+	ReadHeight   int   `json:"read_height,omitempty"`      // rows; 0 = default
+	Hinted       bool  `json:"hinted,omitempty"`           // the "press ? for keybinds" hint was shown
+	DailyMinutes int   `json:"daily_minutes,omitempty"`    // the garden's goal; 0 = default
+	WordWise     *bool `json:"word_wise,omitempty"`        // nil until the reader turns it on or off
+	WordWiseLvl  int   `json:"word_wise_level,omitempty"`  // 3, 2 or 1; 0 = default
+	WordWiseNote bool  `json:"word_wise_margin,omitempty"` // meanings in the margin rather than in popups
 }
 
 func LoadPrefs(dir string) Prefs {

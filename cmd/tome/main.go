@@ -95,6 +95,7 @@ func run(args []string) error {
 		return err
 	}
 	a := &app{web: web.New(), stateDir: dir, images: os.Getenv("TOME_IMAGES")}
+	a.web.SetStateFile(filepath.Join(dir, "web.json")) // a phone's address stays the same
 	defer a.web.Close()
 	// also asks for the terminal's colors, which the browser view follows
 	a.caps = kitty.Probe(time.Second)
@@ -193,15 +194,15 @@ func (a *app) read(file string, fromList bool) (quitAll bool, err error) {
 	// Word Wise: the book's vocabulary cards, made as the reader goes
 	vctx, stopVocab := context.WithCancel(context.Background())
 	defer stopVocab()
-	words, _ := vocab.Open(vctx, a.stateDir, key, book, vocab.Claude("sonnet"))
+	words, _ := vocab.Open(vctx, a.stateDir, key, book, vocab.Claude(vocab.Model()))
 	// on by itself for a book that has cards, until the reader says otherwise
 	wwOn := words != nil && words.HasCards()
 	if prefs.WordWise != nil {
 		wwOn = *prefs.WordWise
 	}
-	m.SetWordWise(words, wwOn, prefs.WordWiseLvl, func(on bool, level int) {
+	m.SetWordWise(words, ui.WWPrefs{On: wwOn, Level: prefs.WordWiseLvl, Margin: prefs.WordWiseNote}, func(p ui.WWPrefs) {
 		pr := state.LoadPrefs(a.stateDir)
-		pr.WordWise, pr.WordWiseLvl = &on, level
+		pr.WordWise, pr.WordWiseLvl, pr.WordWiseNote = &p.On, p.Level, p.Margin
 		state.SavePrefs(a.stateDir, pr)
 	})
 	m.SetGarden(state.Reading(a.stateDir, key), prefs.Goal(), a.setGoal)
@@ -231,6 +232,10 @@ func (a *app) read(file string, fromList bool) (quitAll bool, err error) {
 		prefs.Hinted = true
 		state.SavePrefs(a.stateDir, prefs)
 	}
+	m.SetPhone(func() (string, string, error) {
+		url, _, err := a.web.Phone()
+		return url, web.QRText(url), err
+	})
 	m.SetClipboard(clipboard.Write)
 	switch a.images {
 	case "off":
@@ -244,16 +249,16 @@ func (a *app) read(file string, fromList bool) (quitAll bool, err error) {
 	prog := tea.NewProgram(m, tea.WithAltScreen(), tea.WithMouseCellMotion(), tea.WithReportFocus())
 	// the browser view underlines the same words, and ticks and adds there
 	var wwMu sync.Mutex
-	webOn, webLevel := m.WordWise()
+	webWW := m.WordWise()
 	pushVocab := func() {
 		wwMu.Lock()
-		on, level := webOn, webLevel
+		p := webWW
 		wwMu.Unlock()
-		a.web.SetVocab(words.WebJSON(on, level))
+		a.web.SetVocab(words.WebJSON(p.On, p.Level, p.Margin))
 	}
-	m.SetWebVocab(func(on bool, level int) {
+	m.SetWebVocab(func(p ui.WWPrefs) {
 		wwMu.Lock()
-		webOn, webLevel = on, level
+		webWW = p
 		wwMu.Unlock()
 		pushVocab()
 	})
@@ -292,11 +297,16 @@ func (a *app) read(file string, fromList bool) (quitAll bool, err error) {
 		})
 		a.web.SetOnVocabPage(func() { prog.Send(ui.WebVocabPage{}) })
 	}
-	a.web.SetOnWordWise(func(on bool, level int) { prog.Send(ui.WebWordWise{On: on, Level: level}) })
+	a.web.SetOnWordWise(func(on bool, level int, margin bool) {
+		prog.Send(ui.WebWordWise{On: on, Level: level, Margin: margin})
+	})
 	a.web.SetOnKnown(func(spine int, text string) {
 		if words != nil {
 			words.SetKnown(words.Pos(spine), text, true)
 		}
+	})
+	a.web.SetOnRemove(func(spine int, text string) bool {
+		return words != nil && words.Remove(words.Pos(spine), text)
 	})
 	a.web.SetOnAdd(func(spine int, text string) (string, error) {
 		if words == nil {
@@ -321,6 +331,7 @@ func (a *app) read(file string, fromList bool) (quitAll bool, err error) {
 	a.web.SetOnWordWise(nil)
 	a.web.SetOnKnown(nil)
 	a.web.SetOnAdd(nil)
+	a.web.SetOnRemove(nil)
 	a.web.SetOnVocabPage(nil)
 	os.Stdout.Write(m.CleanupGraphics())
 	if err != nil {
