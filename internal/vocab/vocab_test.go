@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -329,6 +330,9 @@ func TestAddAndRelevel(t *testing.T) {
 }
 
 func TestAskCommandAndModel(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in is a shell script")
+	}
 	// a stand-in for claude: prints its arguments and what came on stdin
 	bin := filepath.Join(t.TempDir(), "ai")
 	os.WriteFile(bin, []byte("#!/bin/sh\necho \"$@\"; cat\n"), 0o755)
